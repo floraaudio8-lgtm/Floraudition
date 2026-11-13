@@ -23,6 +23,8 @@ Por línea de comandos: `./gradlew assembleDebug` → `app/build/outputs/apk/deb
 - `app/` contenedor Android nativo (WebView, selector de archivos, botón atrás, pantalla siempre encendida).
 
 ## Notas
-- El proyecto se guarda solo en el dispositivo. El archivo .sf2 **no** se guarda: hay que volver a cargarlo al abrir la app.
+- El proyecto se guarda solo en el dispositivo. El SoundFont **GM por defecto** (`www/gm.sf2.js`, generado a partir de `gm.sf2`) viene incluido: el SF2 Player lo carga solo al crear un canal y al reabrir el proyecto, y el botón **GM** vuelve a él. Si cargás otro .sf2 propio, **no** se guarda entre sesiones: al reabrir, el canal vuelve al GM por defecto.
 - La CPU mostrada es una estimación (voces activas + carga de la interfaz).
 - Soporta .sf2 (no .sf3). Los .sf2 muy grandes pueden tardar o agotar memoria.
+
+- Para cambiar el SoundFont por defecto: reemplazá `www/gm.sf2.js` por `window.GM_SF2_B64="<base64 del .sf2>";`. Asegurate de tener derechos para redistribuir el SoundFont si el repositorio es público.

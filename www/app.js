@@ -60,13 +60,51 @@ function defParams(type) {
       { wave: 'sawtooth', coarse: 0, fine: 7, vol: 0.6, pan: 0.3, mode: 'mix' },
       { wave: 'square', coarse: -12, fine: 0, vol: 0.4, pan: 0, mode: 'mix' }]
   };
-  return { vol: 0.8, pan: 0, rev: 0.12, chor: 0, preset: -1, presetName: '', sfName: '', pitch: 0, cut: 1, res: 0, a: 0, r: 0.1 };
+  return { vol: 0.8, pan: 0, rev: 0.12, chor: 0, preset: -1, presetName: '', sfName: '', sfDefault: true, pitch: 0, cut: 1, res: 0, a: 0, r: 0.1 };
 }
 function addChannel(type) {
   const n = S.channels.filter(c => c.type === type).length + 1;
   const ch = { id: S.nextCh++, type, name: PLUGINS[type].label + ' ' + n, mute: false, defPitch: 60, params: defParams(type) };
   S.channels.push(ch); save(); renderRack();
+  if (type === 'sf2') useDefaultSf(ch).catch(() => {});
   return ch;
+}
+/* ---- SoundFont por defecto: gm.sf2 va empaquetado como gm.sf2.js (base64) y se carga bajo demanda ---- */
+const DEFAULT_SF_NAME = 'GM (por defecto)';
+let gmBuffer = null, gmPromise = null;
+const sfPending = new Map();
+function loadGmBuffer() {
+  if (gmBuffer) return Promise.resolve(gmBuffer);
+  if (!gmPromise) gmPromise = new Promise((res, rej) => {
+    const decode = () => {
+      try {
+        const bin = atob(window.GM_SF2_B64), u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        window.GM_SF2_B64 = null; gmBuffer = u8.buffer; res(gmBuffer);
+      } catch (e) { gmPromise = null; rej(e); }
+    };
+    if (window.GM_SF2_B64) return decode();
+    const sc = document.createElement('script');
+    sc.src = 'gm.sf2.js'; sc.onload = decode;
+    sc.onerror = () => { gmPromise = null; rej(new Error('No se pudo cargar el SoundFont por defecto')); };
+    document.head.append(sc);
+  });
+  return gmPromise;
+}
+function useDefaultSf(ch) {
+  if (SF.has(ch.id)) return Promise.resolve(SF.get(ch.id));
+  if (sfPending.has(ch.id)) return sfPending.get(ch.id);
+  const pr = loadGmBuffer().then(buf => {
+    const sf = window.SF2.parse(buf), p = ch.params;
+    const keep = p.sfDefault !== false && p.preset >= 0 && p.preset < sf.presets.length;
+    const i = keep ? p.preset : (sf.order[0] || 0);
+    sf.zones = sf.resolve(i);
+    p.preset = i; p.presetName = sf.presets[i].name; p.sfName = DEFAULT_SF_NAME; p.sfDefault = true;
+    if (S.channels.includes(ch)) { SF.set(ch.id, sf); save(); }
+    return sf;
+  }).finally(() => sfPending.delete(ch.id));
+  sfPending.set(ch.id, pr);
+  return pr;
 }
 function removeChannel(ch) {
   S.channels = S.channels.filter(c => c !== ch);
@@ -577,7 +615,7 @@ function buildSf2(ch) {
   const p = ch.params, ap = () => { applyChannel(ch); save(); };
   const root = h('div', { class: 'plug' });
   const fileIn = h('input', { type: 'file', accept: '*/*', style: 'display:none' });
-  const name = h('div', { class: 'sfname' }, p.sfName ? p.sfName + ' (volvé a cargarlo)' : 'Sin SoundFont');
+  const name = h('div', { class: 'sfname' }, SF.get(ch.id) ? p.sfName : 'Cargando SoundFont…');
   const status = h('div', { class: 'sfst' });
   const list = h('div', { class: 'plst' });
   const filter = h('input', { class: 'search', type: 'text', placeholder: 'Buscar patch…', style: 'margin:8px 0 0' });
@@ -611,7 +649,7 @@ function buildSf2(ch) {
       const sf = window.SF2.parse(buf);
       initAudio();
       SF.set(ch.id, sf);
-      p.sfName = file.name; name.textContent = file.name;
+      p.sfName = file.name; p.sfDefault = false; name.textContent = file.name;
       const first = p.preset >= 0 && p.preset < sf.presets.length ? p.preset : (sf.order[0] || 0);
       renderList(); choose(first);
       const row = $('.pr.on', list); if (row) row.scrollIntoView({ block: 'center' });
@@ -621,7 +659,9 @@ function buildSf2(ch) {
   filter.addEventListener('input', renderList);
 
   root.append(h('div', { class: 'box' },
-    h('div', { class: 'sfbar' }, h('button', { onclick: () => fileIn.click() }, '📂 Cargar .sf2'), name, fileIn),
+    h('div', { class: 'sfbar' }, h('button', { onclick: () => fileIn.click() }, '📂 Cargar .sf2'),
+      h('button', { title: 'Volver al SoundFont GM por defecto', onclick: () => { SF.delete(ch.id); p.sfDefault = true; p.preset = -1; status.textContent = 'Cargando…'; startDefault(); } }, 'GM'),
+      name, fileIn),
     status, filter, list));
   root.append(h('div', { class: 'box' }, h('h4', {}, 'SOUNDFONT'),
     h('div', { class: 'krow' },
@@ -632,8 +672,19 @@ function buildSf2(ch) {
       knob('Release', { min: 0, max: 4, curve: 2.5, value: p.r, def: 0.1, fmt: fmtS, onChange: v => { p.r = v; save(); } }))));
   root.append(h('div', { class: 'box' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
   root.append(keyboard(ch));
+  function showLoaded() {
+    const sf = SF.get(ch.id); if (!sf) return;
+    name.textContent = p.sfName;
+    renderList();
+    status.textContent = (p.presetName || '') + (sf.zones ? ' — ' + sf.zones.length + ' zonas' : '');
+    const row = $('.pr.on', list); if (row) row.scrollIntoView({ block: 'center' });
+  }
+  function startDefault() {
+    name.textContent = 'Cargando SoundFont…';
+    useDefaultSf(ch).then(showLoaded).catch(e => { name.textContent = 'Sin SoundFont'; status.textContent = 'Error: ' + e.message; });
+  }
   renderList();
-  const sf = SF.get(ch.id); if (sf) status.textContent = (p.presetName || '') + (sf.zones ? ' — ' + sf.zones.length + ' zonas' : '');
+  if (SF.get(ch.id)) showLoaded(); else startDefault();
   return root;
 }
 function openPlugin(ch) {
@@ -848,6 +899,7 @@ function frame(now) {
 /* =============== inicio =============== */
 buildPlaylist(); buildMixer(); buildFiles();
 renderPatSel(); renderRack(); setBpm(S.bpm); paintMode(); syncTransport();
+S.channels.filter(c => c.type === 'sf2').forEach(c => useDefaultSf(c).catch(() => {}));
 requestAnimationFrame(frame);
 document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); });
 window.__daw = { S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
