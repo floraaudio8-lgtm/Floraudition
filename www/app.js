@@ -693,55 +693,131 @@ function openPlugin(ch) {
 }
 
 /* =============== piano roll =============== */
+const ICON_PENCIL = '<svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+const ICON_ERASER = '<svg viewBox="0 0 24 24"><path d="M15.1 3.5a2 2 0 0 1 2.8 0l3.6 3.6a2 2 0 0 1 0 2.8L12 19.4H20v2H8.2l-4.6-4.6a2 2 0 0 1 0-2.8L15.1 3.5zM6 15.2l3.2 3.2 5.2-5.2-3.2-3.2L6 15.2z"/></svg>';
 function openRoll(ch) {
-  const LO = 36, HI = 95, COLW = 42, ROWH2 = 26, KEYW = 56;
-  let len = 1, tool = 'note';
+  const LO = 36, HI = 95, COLW = 42, ROWH2 = 26, KEYW = 56, RULH = 24, NROWS = HI - LO + 1, HANDLE = 18;
+  let tool = 'pencil', slide = false, len = 1;
   const pat = S.patterns[S.cur];
   const arr = () => pat.notes[ch.id] || (pat.notes[ch.id] = []);
-  const grid = h('div', { class: 'rgrid', style: `grid-template-columns:${KEYW}px repeat(${STEPS},${COLW}px);grid-auto-rows:${ROWH2}px` });
+
+  /* --- rejilla: esquina + regla de compases + teclas + celdas --- */
+  const grid = h('div', { class: 'rgrid',
+    style: `grid-template-columns:${KEYW}px repeat(${STEPS},${COLW}px);grid-template-rows:${RULH}px repeat(${NROWS},${ROWH2}px)` });
+  grid.append(h('div', { class: 'rcorner' }));
+  for (let s = 0; s < STEPS; s++) grid.append(h('div', { class: 'rrul' + (s % 4 === 0 ? ' b' : '') }, s % 4 === 0 ? String(s / 4 + 1) : ''));
   for (let p = HI; p >= LO; p--) {
     const blk = [1, 3, 6, 8, 10].includes(p % 12);
     grid.append(h('div', { class: 'rkey' + (blk ? ' blk' : ''), 'data-p': p }, p % 12 === 0 ? noteName(p) : ''));
-    for (let s = 0; s < STEPS; s++) grid.append(h('div', { class: 'rc' + (blk ? ' blk' : '') + (s % 4 === 0 ? ' q' : ''), 'data-s': s, 'data-p': p }));
+    for (let s = 0; s < STEPS; s++) grid.append(h('div', { class: 'rc' + (blk ? ' blk' : '') + (s % 4 === 0 ? ' q' : '') + (s % 16 === 0 ? ' q0' : '') }));
   }
-  const layer = h('div', { class: 'rlayer', style: `left:${KEYW}px` });
+  const layer = h('div', { class: 'rlayer',
+    style: `left:${KEYW}px;top:${RULH}px;width:${STEPS * COLW}px;height:${NROWS * ROWH2}px` });
   grid.append(layer);
+
   function draw() {
     layer.innerHTML = '';
     for (const n of arr()) {
       if (n.p < LO || n.p > HI) continue;
       layer.append(h('div', { class: 'rn' + (n.sl ? ' sl' : ''),
-        style: `left:${n.s * COLW}px;top:${(HI - n.p) * ROWH2}px;width:${n.l * COLW - 2}px;height:${ROWH2 - 2}px` },
-        (n.sl ? '\u2197 ' : '') + noteName(n.p)));
+        style: `left:${n.s * COLW}px;top:${(HI - n.p) * ROWH2}px;width:${n.l * COLW - 1}px;height:${ROWH2 - 1}px` },
+        (n.sl ? '↗ ' : '') + noteName(n.p)));
     }
   }
-  grid.addEventListener('click', (e) => {
-    const c = e.target.closest('.rc,.rkey'); if (!c) return;
-    const p = +c.dataset.p;
-    if (c.classList.contains('rkey')) { preview(ch, p); return; }
-    const s = +c.dataset.s, a = arr();
-    const i = a.findIndex(n => n.p === p && s >= n.s && s < n.s + n.l);
-    if (i >= 0) {
-      if (tool === 'slide') { if (a[i].sl) delete a[i].sl; else a[i].sl = true; }   // convertir nota <-> slide
-      else a.splice(i, 1);
-    } else {
-      const n = { s, p, l: Math.min(len, STEPS - s) };
-      if (tool === 'slide') n.sl = true;
-      a.push(n); preview(ch, p);
-    }
-    draw(); save();
-  });
+
+  /* --- coordenadas -> celda (s = paso, p = altura) --- */
+  function cellAt(e, clampIt) {
+    const r = layer.getBoundingClientRect();
+    let x = e.clientX - r.left, y = e.clientY - r.top;
+    if (!clampIt && (x < 0 || y < 0 || x >= STEPS * COLW || y >= NROWS * ROWH2)) return null;
+    x = clamp(x, 0, STEPS * COLW - 1); y = clamp(y, 0, NROWS * ROWH2 - 1);
+    return { s: Math.floor(x / COLW), p: HI - Math.floor(y / ROWH2), x };
+  }
+  const noteAt = (s, p) => arr().find(n => n.p === p && s >= n.s && s < n.s + n.l);
+  function setLen(n, l) { n.l = clamp(l, 1, STEPS - n.s); len = n.l; draw(); }
+  function place(s, p) {
+    const n = { s, p, l: Math.min(len, STEPS - s) };
+    if (slide) n.sl = true;
+    arr().push(n); preview(ch, p); draw();
+    return n;
+  }
+  function eraseAt(c) {
+    const a = arr(), keep = a.filter(n => !(n.p === c.p && c.s >= n.s && c.s < n.s + n.l));
+    if (keep.length !== a.length) { pat.notes[ch.id] = keep; draw(); }
+  }
+
+  /* --- gestos: lápiz / borrar; dos dedos = desplazar --- */
   const wrap = h('div', { class: 'rwrap' }, grid);
-  const bar = h('div', { class: 'rbar' },
-    seg(['NOTA', 'SLIDE'], 0, (k) => { tool = k ? 'slide' : 'note'; hint.style.visibility = k ? 'visible' : 'hidden'; }, 'tool'),
-    seg(['1/16', '1/8', '1/4', '1/2'], 0, (k) => { len = [1, 2, 4, 8][k]; }),
+  const ptrs = new Map();
+  let op = null, pan = null;
+  const mid = () => { const v = [...ptrs.values()]; return { x: (v[0].x + v[1].x) / 2, y: (v[0].y + v[1].y) / 2 }; };
+  grid.addEventListener('contextmenu', (e) => e.preventDefault());
+  grid.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('.rkey,.rrul,.rcorner')) {
+      const k = e.target.closest('.rkey'); if (k) preview(ch, +k.dataset.p);
+      return;
+    }
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size >= 2) { op = null; pan = mid(); return; }          // segundo dedo: desplazar
+    const c = cellAt(e); if (!c) return;
+    try { grid.setPointerCapture(e.pointerId); } catch (_) {}
+    if (tool === 'erase' || (e.pointerType === 'mouse' && e.button === 2)) { op = { type: 'erase' }; eraseAt(c); return; }
+    const n = noteAt(c.s, c.p);
+    if (n) op = { type: c.x >= (n.s + n.l) * COLW - HANDLE ? 'resize' : 'tap', n };
+    else op = { type: 'new', s: c.s, p: c.p, x0: e.clientX, note: null };
+  });
+  grid.addEventListener('pointermove', (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size >= 2 && pan) {
+      const m = mid(); wrap.scrollLeft -= m.x - pan.x; wrap.scrollTop -= m.y - pan.y; pan = m; return;
+    }
+    if (!op) return;
+    const c = cellAt(e, true);
+    if (op.type === 'erase') { eraseAt(c); return; }
+    if (op.type === 'new') {
+      if (!op.note && Math.abs(e.clientX - op.x0) > 6) op.note = place(op.s, op.p);
+      if (op.note) setLen(op.note, c.s - op.s + 1);
+    } else if (op.type === 'resize') { op.moved = true; setLen(op.n, c.s - op.n.s + 1); }
+  });
+  const end = (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    if (op && e.type === 'pointerup') {
+      if (op.type === 'new' && !op.note) place(op.s, op.p);
+      else if (op.type === 'tap' || (op.type === 'resize' && !op.moved)) {
+        if (slide) { if (op.n.sl) delete op.n.sl; else op.n.sl = true; draw(); }   // convertir nota <-> slide
+        else preview(ch, op.n.p);
+      }
+      save();
+    }
+    if (ptrs.size < 2) pan = null;
+    if (!ptrs.size) op = null; else if (ptrs.size === 1) op = null;
+  };
+  grid.addEventListener('pointerup', end);
+  grid.addEventListener('pointercancel', end);
+
+  /* --- barra de herramientas (arriba a la izquierda, como en FL) --- */
+  const hint = h('div', { class: 'rhint' });
+  const setHint = () => {
+    hint.textContent = (tool === 'pencil'
+      ? 'Lápiz: tocá para poner una nota; arrastrá hacia los lados para darle largo, o arrastrá el borde derecho de una nota para cambiarle el tamaño.'
+      : 'Borrar: tocá o arrastrá sobre las notas para eliminarlas.')
+      + (slide ? ' Slide activo: las notas nuevas se deslizan desde la nota que suena (tocá una nota para convertirla).' : '')
+      + ' Dos dedos para desplazar.';
+  };
+  const bPencil = h('button', { class: 'rtool on', 'aria-label': 'Lápiz', html: ICON_PENCIL });
+  const bErase = h('button', { class: 'rtool', 'aria-label': 'Borrar', html: ICON_ERASER });
+  const pick = (t) => { tool = t; bPencil.classList.toggle('on', t === 'pencil'); bErase.classList.toggle('on', t === 'erase'); setHint(); };
+  bPencil.onclick = () => pick('pencil'); bErase.onclick = () => pick('erase');
+  const bSlide = h('button', { class: 'rchip', onclick: () => { slide = !slide; bSlide.classList.toggle('on', slide); setHint(); } }, '↗ SLIDE');
+  const bar = h('div', { class: 'rbar' }, bPencil, bErase, bSlide,
     h('button', { style: 'margin-left:auto', onclick: async () => {
       if (await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pat.notes[ch.id] = []; draw(); save(); }
     } }, 'Limpiar'));
-  const hint = h('div', { class: 'rhint', style: 'visibility:hidden' },
-    'Slide: el tono de la nota que suena se desliza hasta esta nota. Ponela justo después de otra nota (o encima de su final). Tocá una nota existente para convertirla.');
+  setHint();
   const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, bar, hint, wrap);
-  sheet('Piano roll \u00b7 ' + ch.name + ' \u00b7 ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: renderRack });
+  sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: renderRack });
   draw();
   requestAnimationFrame(() => { wrap.scrollTop = (HI - 76) * ROWH2; });
 }

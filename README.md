@@ -5,7 +5,7 @@ App Android con:
 - **Barra superior:** play/pausa, stop, modo PAT/SONG, **tempo**, **CPU** (estimada), selector de patterns, **+ Pattern** y renombrar.
 - **Panel lateral:** deslizá desde el borde izquierdo (o tocá ☰). Trae **Channel Rack**, **Mixer** y **Archivos**. Mixer y Archivos son solo visuales por ahora.
 - **Channel Rack:** pasos de 16 por canal, botón **Agregar plugin** → **SF2 Player** (carga archivos .sf2: lista de patches, pitch, cutoff, resonancia, attack, release, reverb, chorus) y **3x Osc** (3 osciladores con MIX/FM, afinación, envolvente).
-- **Piano roll** (botón del canal en el Channel Rack): notas de 1/16 a 1/2 y **notas Slide**. El conmutador NOTA / SLIDE está arriba a la izquierda, como en FL Studio. Una nota slide hace que el tono de la nota que está sonando se deslice hasta ella (ponela justo después de otra nota o sobre su final). Con SLIDE activo, tocar una nota existente la convierte en slide (y viceversa). Con NOTA activo, tocar una nota la borra.
+- **Piano roll** (botón del canal en el Channel Rack), con regla de compases y teclado. Herramientas arriba a la izquierda: **Lápiz** (tocá para poner una nota; arrastrá hacia los lados para darle largo; arrastrá el borde derecho de una nota para cambiarle el tamaño; la nota siguiente usa el último largo) y **Borrar** (tocá o arrastrá sobre las notas). **Dos dedos** desplazan la vista. El interruptor **↗ SLIDE** hace que las notas nuevas sean slide: el tono de la nota que suena se desliza hasta ellas (con SLIDE activo, tocar una nota existente la convierte).
 
 ## Obtener el APK
 
