@@ -18,6 +18,8 @@ App Android con:
 
 Por línea de comandos: `./gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`.
 
+- **Paneles de opciones plegables:** la barra superior (pestaña ▴/▾ bajo ella), las ventanas de plugin (botón de opciones en el encabezado, oculta las perillas y deja la lista de patches y el teclado) y el piano roll (botón de opciones: oculta las herramientas). En el piano roll, la ✕ del texto de ayuda lo quita junto con su espacio; el botón **?** lo vuelve a mostrar. El estado se guarda con el proyecto.
+
 ## Estructura
 - `www/` interfaz y motor de audio (HTML/CSS/JS, Web Audio). Se empaqueta como assets.
 - `app/` contenedor Android nativo (WebView, selector de archivos, botón atrás, pantalla siempre encendida).

@@ -28,6 +28,7 @@ const noteName = (n) => NN[n % 12] + Math.floor(n / 12);   // 60 = C5 (convenci�
 const STEPS = 16, TRACKS = 8, BARS = 32, KEY = 'mobile-daw-v1';
 const defaultState = () => ({
   bpm: 140, mode: 'pat', cur: 1, nextPat: 2, nextCh: 1,
+  ui: { top: true, roll: true, rollHint: true, plug: true },
   patterns: { 1: { name: 'Pattern 1', notes: {} } },
   channels: [],
   playlist: Array.from({ length: TRACKS }, () => Array(BARS).fill(0))
@@ -38,7 +39,7 @@ try {
   const j = localStorage.getItem(KEY);
   if (j) {
     const o = JSON.parse(j);
-    if (o && o.patterns && o.playlist && o.patterns[o.cur] && Array.isArray(o.channels)) S = Object.assign(defaultState(), o);
+    if (o && o.patterns && o.playlist && o.patterns[o.cur] && Array.isArray(o.channels)) { S = Object.assign(defaultState(), o); S.ui = Object.assign(defaultState().ui, o.ui || {}); }
   }
 } catch (e) { /* sin almacenamiento */ }
 let saveT;
@@ -381,6 +382,13 @@ function syncTransport() {
 }
 
 /* =============== arriba: tempo, patterns, CPU =============== */
+function applyTop() {
+  const min = S.ui.top === false;
+  $('#top').classList.toggle('min', min);
+  $('#topToggle').textContent = min ? '▾' : '▴';
+  $('#topToggle').setAttribute('aria-expanded', String(!min));
+}
+$('#topToggle').onclick = () => { S.ui.top = S.ui.top === false; applyTop(); save(); };
 const bpmEl = $('#bpm');
 function setBpm(v) {
   S.bpm = clamp(Math.round((parseFloat(v) || 140) * 10) / 10, 40, 300);
@@ -475,13 +483,22 @@ function paintPlayhead() {
   if (uiPos.step >= 0) $$('.stp[data-s="' + uiPos.step + '"]').forEach(e => e.classList.add('cur'));
 }
 
+const ICON_OPTS = '<svg viewBox="0 0 24 24"><path d="M3 6h9M18 6h3M3 12h3M12 12h9M3 18h12M20 18h1" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="15" cy="6" r="2.4"/><circle cx="9" cy="12" r="2.4"/><circle cx="17.5" cy="18" r="2.4"/></svg>';
+function optsButton(isShown, toggle, label) {
+  const b = h('button', { class: 'ibtn optbtn', 'aria-label': label, title: label, html: ICON_OPTS });
+  const paint = () => b.classList.toggle('on', isShown());
+  b.onclick = () => { toggle(); paint(); save(); };
+  paint();
+  return b;
+}
+
 /* =============== hojas y diálogos =============== */
 const stack = [];
 function sheet(title, content, opts = {}) {
   const bg = h('div', { class: 'sbg' });
   const api = { close() { const i = stack.indexOf(api); if (i >= 0) stack.splice(i, 1); bg.remove(); opts.onClose && opts.onClose(); } };
   const sh = h('div', { class: 'sheet' + (opts.full ? ' full' : '') },
-    h('div', { class: 'shead' }, h('b', {}, title), h('button', { class: 'ibtn', onclick: api.close, 'aria-label': 'Cerrar' }, '✕')),
+    h('div', { class: 'shead' }, h('b', {}, title), opts.actions || [], h('button', { class: 'ibtn', onclick: api.close, 'aria-label': 'Cerrar' }, '✕')),
     h('div', { class: 'sbody', style: opts.bodyStyle || '' }, content));
   bg.append(sh);
   bg.addEventListener('click', (e) => { if (e.target === bg) api.close(); });
@@ -688,8 +705,13 @@ function buildSf2(ch) {
   return root;
 }
 function openPlugin(ch) {
-  sheet(ch.name, ch.type === 'osc3' ? build3x(ch) : buildSf2(ch),
-    { onClose: renderRack });
+  const root = ch.type === 'osc3' ? build3x(ch) : buildSf2(ch);
+  $$('.box', root).forEach(b => { if ($('.krow', b)) b.classList.add('opt'); });
+  const apply = () => root.classList.toggle('nopts', S.ui.plug === false);
+  apply();
+  const btn = optsButton(() => S.ui.plug !== false, () => { S.ui.plug = S.ui.plug === false; apply(); }, 'Mostrar u ocultar controles');
+  sheet(ch.name, root,
+    { onClose: renderRack, actions: [btn] });
 }
 
 /* =============== piano roll =============== */
@@ -798,9 +820,11 @@ function openRoll(ch) {
   grid.addEventListener('pointercancel', end);
 
   /* --- barra de herramientas (arriba a la izquierda, como en FL) --- */
-  const hint = h('div', { class: 'rhint' });
+  const hintTxt = h('span', {});
+  const hint = h('div', { class: 'rhint' }, hintTxt,
+    h('button', { class: 'hx', 'aria-label': 'Quitar ayuda', onclick: () => { S.ui.rollHint = false; applyRoll(); save(); } }, '✕'));
   const setHint = () => {
-    hint.textContent = (tool === 'pencil'
+    hintTxt.textContent = (tool === 'pencil'
       ? 'Lápiz: tocá para poner una nota; arrastrá hacia los lados para darle largo, o arrastrá el borde derecho de una nota para cambiarle el tamaño.'
       : 'Borrar: tocá o arrastrá sobre las notas para eliminarlas.')
       + (slide ? ' Slide activo: las notas nuevas se deslizan desde la nota que suena (tocá una nota para convertirla).' : '')
@@ -810,14 +834,23 @@ function openRoll(ch) {
   const bErase = h('button', { class: 'rtool', 'aria-label': 'Borrar', html: ICON_ERASER });
   const pick = (t) => { tool = t; bPencil.classList.toggle('on', t === 'pencil'); bErase.classList.toggle('on', t === 'erase'); setHint(); };
   bPencil.onclick = () => pick('pencil'); bErase.onclick = () => pick('erase');
+  const bHelp = h('button', { class: 'rchip', 'aria-label': 'Mostrar ayuda', onclick: () => { S.ui.rollHint = true; applyRoll(); save(); } }, '?');
   const bSlide = h('button', { class: 'rchip', onclick: () => { slide = !slide; bSlide.classList.toggle('on', slide); setHint(); } }, '↗ SLIDE');
-  const bar = h('div', { class: 'rbar' }, bPencil, bErase, bSlide,
+  const bar = h('div', { class: 'rbar' }, bPencil, bErase, bSlide, bHelp,
     h('button', { style: 'margin-left:auto', onclick: async () => {
       if (await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pat.notes[ch.id] = []; draw(); save(); }
     } }, 'Limpiar'));
   setHint();
-  const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, bar, hint, wrap);
-  sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: renderRack });
+  const ropts = h('div', { class: 'ropts' }, bar, hint);
+  function applyRoll() {
+    ropts.style.display = S.ui.roll === false ? 'none' : '';
+    hint.style.display = S.ui.rollHint === false ? 'none' : '';
+    bHelp.style.display = S.ui.rollHint === false ? '' : 'none';
+  }
+  applyRoll();
+  const bOpts = optsButton(() => S.ui.roll !== false, () => { S.ui.roll = S.ui.roll === false; applyRoll(); }, 'Mostrar u ocultar herramientas');
+  const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, ropts, wrap);
+  sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: renderRack, actions: [bOpts] });
   draw();
   requestAnimationFrame(() => { wrap.scrollTop = (HI - 76) * ROWH2; });
 }
@@ -974,9 +1007,11 @@ function frame(now) {
 
 /* =============== inicio =============== */
 buildPlaylist(); buildMixer(); buildFiles();
-renderPatSel(); renderRack(); setBpm(S.bpm); paintMode(); syncTransport();
+renderPatSel(); renderRack(); setBpm(S.bpm); paintMode(); syncTransport(); applyTop();
 S.channels.filter(c => c.type === 'sf2').forEach(c => useDefaultSf(c).catch(() => {}));
 requestAnimationFrame(frame);
-document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); });
+function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+window.addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
 window.__daw = { S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 })();
