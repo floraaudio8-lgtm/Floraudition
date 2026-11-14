@@ -1,4 +1,4 @@
-# Mobile DAW (Android)
+# Flora Ensamble (Android)
 
 App Android con:
 - **Playlist** como pantalla principal (8 pistas × 32 compases). Tocá una celda para poner el pattern elegido; tocá de nuevo para quitarlo.
@@ -12,7 +12,7 @@ App Android con:
 **Opción A, sin instalar nada (GitHub Actions):**
 1. Subí esta carpeta completa a un repositorio nuevo de GitHub.
 2. Pestaña **Actions** → "Compilar APK" → Run workflow (también corre solo al subir).
-3. Al terminar, descargá el artefacto **MobileDAW-apk** (contiene `app-debug.apk`) e instalalo en el celular (permitir "instalar apps desconocidas").
+3. Al terminar, descargá el artefacto **FloraEnsamble-apk** (contiene `app-debug.apk`) e instalalo en el celular (permitir "instalar apps desconocidas").
 
 **Opción B, Android Studio:** abrí la carpeta, esperá la sincronización de Gradle y ejecutá en tu dispositivo.
 
@@ -32,3 +32,5 @@ Por línea de comandos: `./gradlew assembleDebug` → `app/build/outputs/apk/deb
 - Soporta .sf2 (no .sf3). Los .sf2 muy grandes pueden tardar o agotar memoria.
 
 - Para cambiar el SoundFont por defecto: reemplazá `www/gm.sf2.js` por `window.GM_SF2_B64="<base64 del .sf2>";`. Asegurate de tener derechos para redistribuir el SoundFont si el repositorio es público.
+
+> El identificador interno de la app (`com.mobiledaw.studio`) y la clave de guardado se mantienen para que las actualizaciones se instalen encima de la versión anterior y no se pierdan los proyectos.

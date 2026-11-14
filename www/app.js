@@ -1,4 +1,4 @@
-/* Mobile DAW — playlist, patterns, Channel Rack, SF2 Player y 3x Osc */
+/* Flora Ensamble — playlist, patterns, Channel Rack, SF2 Player y 3x Osc */
 (() => {
 'use strict';
 

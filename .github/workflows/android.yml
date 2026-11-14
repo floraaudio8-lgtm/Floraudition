@@ -27,14 +27,14 @@ jobs:
           for f in index.html app.js sf2.js style.css; do unzip -l "$APK" | grep -q "assets/$f" || { echo "Falta $f"; exit 1; }; done
       - uses: actions/upload-artifact@v4
         with:
-          name: MobileDAW-apk
+          name: FloraEnsamble-apk
           path: app/build/outputs/apk/debug/app-debug.apk
       - name: Publicar Release con el APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk MobileDAW.apk
-          gh release create "build-${{ github.run_number }}" MobileDAW.apk \
-            --title "Mobile DAW build ${{ github.run_number }}" \
+          cp app/build/outputs/apk/debug/app-debug.apk FloraEnsamble.apk
+          gh release create "build-${{ github.run_number }}" FloraEnsamble.apk \
+            --title "Flora Ensamble build ${{ github.run_number }}" \
             --notes "APK de prueba (debug). Instalar permitiendo apps de origen desconocido." \
             --latest
