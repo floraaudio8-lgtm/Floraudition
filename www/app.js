@@ -440,8 +440,94 @@ function updateCpu(now) {
   }
 }
 
+/* =============== navegación táctil: un dedo desplaza, pellizcar hace zoom =============== */
+// Pellizco vertical -> alto de las filas; horizontal -> ancho de las columnas; en diagonal, ambos.
+// El punto entre los dedos queda fijo y moverlos desplaza la vista. Ctrl+rueda = ancho, Alt+rueda = alto.
+function touchNav(el, o) {
+  const MIN = 36;
+  const ptrs = new Map();
+  let drag = null, pin = null, suppress = false, raf = 0, vx = 0, vy = 0;
+  el.style.touchAction = 'none';
+  const pt = () => { const [a, b] = [...ptrs.values()]; return { dx: Math.abs(a.x - b.x), dy: Math.abs(a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; };
+  function zoomAt(nx, ny, mx, my, ux, uy) {
+    const r = el.getBoundingClientRect();
+    o.setZ(nx, ny);
+    el.scrollLeft = ux * nx + o.fixedLeft - (mx - r.left);
+    el.scrollTop = uy * ny + o.fixedTop - (my - r.top);
+  }
+  // un toque que fue desplazamiento o pellizco no debe contar como "clic"
+  el.addEventListener('click', (e) => { if (suppress) { e.stopPropagation(); e.preventDefault(); suppress = false; } }, true);
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    cancelAnimationFrame(raf);
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 1) {
+      suppress = false;
+      if (!o.dragStart || o.dragStart(e)) drag = { x: e.clientX, y: e.clientY, sl: el.scrollLeft, st: el.scrollTop, moved: false, lx: e.clientX, ly: e.clientY, lt: performance.now() };
+    } else if (ptrs.size === 2) {
+      drag = null; suppress = true;
+      const { dx, dy, mx, my } = pt(), z = o.getZ(), r = el.getBoundingClientRect();
+      pin = { dx0: dx, dy0: dy, x0: z.x, y0: z.y,
+        ax: dx >= MIN && !(dy > 1.6 * dx), ay: dy >= MIN && !(dx > 1.6 * dy),
+        ux: (el.scrollLeft + mx - r.left - o.fixedLeft) / z.x, uy: (el.scrollTop + my - r.top - o.fixedTop) / z.y };
+    }
+  }, true);
+  el.addEventListener('pointermove', (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pin && ptrs.size >= 2) {
+      const { dx, dy, mx, my } = pt();
+      const nx = pin.ax ? clamp(pin.x0 * dx / pin.dx0, o.minX, o.maxX) : pin.x0;
+      const ny = pin.ay ? clamp(pin.y0 * dy / pin.dy0, o.minY, o.maxY) : pin.y0;
+      zoomAt(nx, ny, mx, my, pin.ux, pin.uy);
+    } else if (drag) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) > 8) { drag.moved = true; suppress = true; }
+      if (drag.moved) {
+        el.scrollLeft = drag.sl - dx; el.scrollTop = drag.st - dy;
+        const t = performance.now(), dt = Math.max(1, t - drag.lt);
+        vx = (drag.lx - e.clientX) / dt * 16; vy = (drag.ly - e.clientY) / dt * 16;
+        drag.lx = e.clientX; drag.ly = e.clientY; drag.lt = t;
+      }
+    }
+  }, true);
+  const end = (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    if (pin && ptrs.size < 2) { pin = null; if (o.onEnd) o.onEnd(); }
+    if (drag && !ptrs.size) {
+      const d = drag; drag = null;
+      if (d.moved && performance.now() - d.lt < 90) {                 // inercia al soltar
+        const step = () => {
+          vx *= 0.94; vy *= 0.94;
+          if (Math.abs(vx) < 0.3 && Math.abs(vy) < 0.3) return;
+          el.scrollLeft += vx; el.scrollTop += vy; raf = requestAnimationFrame(step);
+        };
+        raf = requestAnimationFrame(step);
+      }
+    }
+  };
+  el.addEventListener('pointerup', end, true);
+  el.addEventListener('pointercancel', end, true);
+  el.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey && !e.altKey) return;
+    e.preventDefault();
+    const f = Math.exp(-e.deltaY * 0.0015), z = o.getZ(), r = el.getBoundingClientRect();
+    const ux = (el.scrollLeft + e.clientX - r.left - o.fixedLeft) / z.x, uy = (el.scrollTop + e.clientY - r.top - o.fixedTop) / z.y;
+    zoomAt(e.ctrlKey ? clamp(z.x * f, o.minX, o.maxX) : z.x, e.altKey ? clamp(z.y * f, o.minY, o.maxY) : z.y, e.clientX, e.clientY, ux, uy);
+    if (o.onEnd) o.onEnd();
+  }, { passive: false });
+}
+
 /* =============== playlist =============== */
-const CELLW = 64, LABW = 72, ROWH = 56, RULH = 26;
+let CELLW = clamp(S.ui.plx || 64, 24, 160), ROWH = clamp(S.ui.ply || 56, 28, 120);
+const LABW = 72, RULH = 26;
+function plTemplate() {
+  const g = $('#pgrid'); if (!g) return;
+  g.style.gridTemplateColumns = `${LABW}px repeat(${BARS},${CELLW}px)`;
+  g.style.gridTemplateRows = `${RULH}px repeat(${TRACKS},${ROWH}px)`;
+  paintPlayhead();
+}
 function buildPlaylist() {
   const root = $('#playlist'); root.innerHTML = '';
   const grid = h('div', { class: 'pgrid', id: 'pgrid',
@@ -718,7 +804,8 @@ function openPlugin(ch) {
 const ICON_PENCIL = '<svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
 const ICON_ERASER = '<svg viewBox="0 0 24 24"><path d="M15.1 3.5a2 2 0 0 1 2.8 0l3.6 3.6a2 2 0 0 1 0 2.8L12 19.4H20v2H8.2l-4.6-4.6a2 2 0 0 1 0-2.8L15.1 3.5zM6 15.2l3.2 3.2 5.2-5.2-3.2-3.2L6 15.2z"/></svg>';
 function openRoll(ch) {
-  const LO = 36, HI = 95, COLW = 42, ROWH2 = 26, KEYW = 56, RULH = 24, NROWS = HI - LO + 1, HANDLE = 18;
+  const LO = 36, HI = 95, KEYW = 56, RULH = 24, NROWS = HI - LO + 1, HANDLE = 18;
+  let COLW = clamp(S.ui.rx || 42, 16, 140), ROWH2 = clamp(S.ui.ry || 26, 14, 60);
   let tool = 'pencil', slide = false, len = 1;
   const pat = S.patterns[S.cur];
   const arr = () => pat.notes[ch.id] || (pat.notes[ch.id] = []);
@@ -737,6 +824,12 @@ function openRoll(ch) {
     style: `left:${KEYW}px;top:${RULH}px;width:${STEPS * COLW}px;height:${NROWS * ROWH2}px` });
   grid.append(layer);
 
+  function applyZoom() {
+    grid.style.gridTemplateColumns = `${KEYW}px repeat(${STEPS},${COLW}px)`;
+    grid.style.gridTemplateRows = `${RULH}px repeat(${NROWS},${ROWH2}px)`;
+    layer.style.width = STEPS * COLW + 'px'; layer.style.height = NROWS * ROWH2 + 'px';
+    draw();
+  }
   function draw() {
     layer.innerHTML = '';
     for (const n of arr()) {
@@ -771,16 +864,12 @@ function openRoll(ch) {
   /* --- gestos: lápiz / borrar; dos dedos = desplazar --- */
   const wrap = h('div', { class: 'rwrap' }, grid);
   const ptrs = new Map();
-  let op = null, pan = null;
-  const mid = () => { const v = [...ptrs.values()]; return { x: (v[0].x + v[1].x) / 2, y: (v[0].y + v[1].y) / 2 }; };
+  let op = null;
   grid.addEventListener('contextmenu', (e) => e.preventDefault());
   grid.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.rkey,.rrul,.rcorner')) {
-      const k = e.target.closest('.rkey'); if (k) preview(ch, +k.dataset.p);
-      return;
-    }
+    if (e.target.closest('.rkey,.rrul,.rcorner')) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (ptrs.size >= 2) { op = null; pan = mid(); return; }          // segundo dedo: desplazar
+    if (ptrs.size >= 2) { op = null; return; }                       // segundo dedo: pellizco / desplazar (lo maneja touchNav)
     const c = cellAt(e); if (!c) return;
     try { grid.setPointerCapture(e.pointerId); } catch (_) {}
     if (tool === 'erase' || (e.pointerType === 'mouse' && e.button === 2)) { op = { type: 'erase' }; eraseAt(c); return; }
@@ -791,9 +880,7 @@ function openRoll(ch) {
   grid.addEventListener('pointermove', (e) => {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (ptrs.size >= 2 && pan) {
-      const m = mid(); wrap.scrollLeft -= m.x - pan.x; wrap.scrollTop -= m.y - pan.y; pan = m; return;
-    }
+    if (ptrs.size >= 2) return;
     if (!op) return;
     const c = cellAt(e, true);
     if (op.type === 'erase') { eraseAt(c); return; }
@@ -813,9 +900,16 @@ function openRoll(ch) {
       }
       save();
     }
-    if (ptrs.size < 2) pan = null;
     if (!ptrs.size) op = null; else if (ptrs.size === 1) op = null;
   };
+  grid.addEventListener('click', (e) => { const k = e.target.closest('.rkey'); if (k) preview(ch, +k.dataset.p); });
+  touchNav(wrap, {
+    getZ: () => ({ x: COLW, y: ROWH2 }),
+    setZ: (x, y) => { COLW = x; ROWH2 = y; applyZoom(); },
+    minX: 16, maxX: 140, minY: 14, maxY: 60, fixedLeft: KEYW, fixedTop: RULH,
+    dragStart: (e) => !e.target.closest('.rc'),
+    onEnd: () => { S.ui.rx = Math.round(COLW); S.ui.ry = Math.round(ROWH2); save(); }
+  });
   grid.addEventListener('pointerup', end);
   grid.addEventListener('pointercancel', end);
 
@@ -828,7 +922,7 @@ function openRoll(ch) {
       ? 'Lápiz: tocá para poner una nota; arrastrá hacia los lados para darle largo, o arrastrá el borde derecho de una nota para cambiarle el tamaño.'
       : 'Borrar: tocá o arrastrá sobre las notas para eliminarlas.')
       + (slide ? ' Slide activo: las notas nuevas se deslizan desde la nota que suena (tocá una nota para convertirla).' : '')
-      + ' Dos dedos para desplazar.';
+      + ' Dos dedos: desplazar y pellizcar para hacer zoom (horizontal = ancho, vertical = alto).';
   };
   const bPencil = h('button', { class: 'rtool on', 'aria-label': 'Lápiz', html: ICON_PENCIL });
   const bErase = h('button', { class: 'rtool', 'aria-label': 'Borrar', html: ICON_ERASER });
@@ -1007,6 +1101,12 @@ function frame(now) {
 
 /* =============== inicio =============== */
 buildPlaylist(); buildMixer(); buildFiles();
+touchNav($('#playlist'), {
+  getZ: () => ({ x: CELLW, y: ROWH }),
+  setZ: (x, y) => { CELLW = x; ROWH = y; plTemplate(); },
+  minX: 24, maxX: 160, minY: 28, maxY: 120, fixedLeft: LABW, fixedTop: RULH,
+  onEnd: () => { S.ui.plx = Math.round(CELLW); S.ui.ply = Math.round(ROWH); save(); }
+});
 renderPatSel(); renderRack(); setBpm(S.bpm); paintMode(); syncTransport(); applyTop();
 S.channels.filter(c => c.type === 'sf2').forEach(c => useDefaultSf(c).catch(() => {}));
 requestAnimationFrame(frame);
