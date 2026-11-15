@@ -30,7 +30,9 @@ Pendiente, en este orden sugerido:
 
 ## Pendiente general (solo cuando el usuario lo pida)
 - [ ] Piano roll de C0 a B10 (numeración C5=60 → 0..131; MIDI llega a 127, definir cómo sonar arriba).
-- [ ] Plugin nativo pequeño (recomendado: WASM en AudioWorklet); falta elegir qué efecto/sintetizador.
+- [x] Mini VST v1 (instrumentos .fmv en AudioWorklet, ver MINI-VST.md; incluido Mini Pluck). Falta probarlo en teléfono real.
+- [ ] Mini VST: efectos (insertar en el canal, con entrada de audio), WASM dentro del .fmv, más ejemplos (sintetizador, bajo, kick), editor/validador de .fmv.
+- [ ] Motor de audio como servicio nativo (latencia/segundo plano) y, más adelante, versión de escritorio con modo servidor para VST de PC.
 - [ ] Cargador de plugins WAM.
 - [ ] Playlist más allá de 32 compases.
 - [ ] Botón de colapsar en más paneles.

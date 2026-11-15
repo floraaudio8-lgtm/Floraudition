@@ -68,7 +68,8 @@ const HUES = [200, 28, 135, 330, 52, 268, 8, 172];   // color de cada canal
 
 const PLUGINS = {
   sf2: { label: 'SF2 Player', cls: 'sf2', desc: 'Instrumentos desde archivos .sf2 (SoundFont)' },
-  osc3: { label: '3x Osc', cls: 'osc3', desc: 'Sintetizador de 3 osciladores con FM y envolvente' }
+  osc3: { label: '3x Osc', cls: 'osc3', desc: 'Sintetizador de 3 osciladores con FM y envolvente' },
+  mini: { label: 'Mini VST', cls: 'mini', desc: 'Instrumento en formato .fmv (código de audio + parámetros)' }
 };
 const WAVES = ['sine', 'triangle', 'sawtooth', 'square'];
 function defParams(type) {
@@ -81,9 +82,9 @@ function defParams(type) {
   };
   return { vol: 0.8, pan: 0, rev: 0.12, chor: 0, preset: -1, presetName: '', sfName: '', sfDefault: true, pitch: 0, cut: 1, res: 0, env: 2, a: 0, d: 0, s: 0, r: 0 };
 }
-function addChannel(type) {
+function addChannel(type, def) {
   const n = S.channels.filter(c => c.type === type).length + 1;
-  const ch = { id: S.nextCh++, type, name: PLUGINS[type].label + ' ' + n, mute: false, defPitch: 60, hue: HUES[S.channels.length % HUES.length], params: defParams(type) };
+  const ch = { id: S.nextCh++, type, name: (def ? def.name : PLUGINS[type].label) + ' ' + n, mute: false, defPitch: 60, hue: HUES[S.channels.length % HUES.length], params: def ? miniParams(def) : defParams(type) };
   S.channels.push(ch); save(); renderRack();
   if (type === 'sf2') useDefaultSf(ch).catch(() => {});
   return ch;
@@ -129,6 +130,7 @@ function removeChannel(ch) {
   S.channels = S.channels.filter(c => c !== ch);
   for (const p of Object.values(S.patterns)) delete p.notes[ch.id];
   SF.delete(ch.id);
+  if (MINI[ch.id]) { try { MINI[ch.id].disconnect(); } catch (e) {} delete MINI[ch.id]; }
   const n = CH[ch.id];
   if (n) { try { n.pan.disconnect(); n.send.disconnect(); n.chor.disconnect(); } catch (e) {} delete CH[ch.id]; }
   save(); renderRack();
@@ -137,6 +139,7 @@ function removeChannel(ch) {
 /* =============== audio =============== */
 let ctx = null, master, analyser, revIn, chorIn, voices = 0;
 const CH = {};
+const MINI = {};                 // chId -> AudioWorkletNode del mini VST
 function makeIR(sec) {
   const len = Math.floor(ctx.sampleRate * sec), b = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let c = 0; c < 2; c++) {
@@ -166,6 +169,7 @@ function initAudio() {
   const chOut = ctx.createGain(); chOut.gain.value = 0.7;
   chorIn.connect(dl); dl.connect(chOut); chOut.connect(master);
   ctx.resume();
+  initWorklet();
 }
 function chNodes(ch) {
   let n = CH[ch.id];
@@ -319,6 +323,7 @@ function playSf2(ch, note, t, dur, vel) {
 function trigger(ch, note, t, dur, vel = 0.8) {
   if (!ctx) return null;
   chNodes(ch);
+  if (ch.type === 'mini') return playMini(ch, note, t, dur, vel);
   return (ch.type === 'osc3' ? play3x(ch, note, t, dur, vel) : playSf2(ch, note, t, dur, vel)) || null;
 }
 function preview(ch, note) { initAudio(); trigger(ch, note, ctx.currentTime + 0.005, 0.4, 0.8); }
@@ -849,13 +854,132 @@ function buildSf2(ch) {
   return root;
 }
 function openPlugin(ch) {
-  const root = ch.type === 'osc3' ? build3x(ch) : buildSf2(ch);
+  const root = ch.type === 'osc3' ? build3x(ch) : ch.type === 'mini' ? buildMini(ch) : buildSf2(ch);
   $$('.box', root).forEach(b => { if ($('.krow', b)) b.classList.add('opt'); });
   const apply = () => root.classList.toggle('nopts', S.ui.plug === false);
   apply();
   const btn = optsButton(() => S.ui.plug !== false, () => { S.ui.plug = S.ui.plug === false; apply(); }, 'Mostrar u ocultar controles');
   sheet(ch.name, root,
     { onClose: renderRack, actions: [btn] });
+}
+
+/* =====================================================================
+   Mini VST (.fmv): archivo JSON con parámetros + código DSP que corre
+   aislado en un AudioWorklet. Ver MINI-VST.md.
+   ===================================================================== */
+const FMV_WORKLET = `
+class FMVHost extends AudioWorkletProcessor {
+  constructor(o) {
+    super();
+    this.q = []; this.plug = null;
+    try {
+      const C = new Function('sampleRate', o.processorOptions.src)(sampleRate);
+      this.plug = new C(sampleRate);
+    } catch (e) { this.port.postMessage({ t: 'err', msg: String(e && e.message || e) }); }
+    this.port.onmessage = (ev) => {
+      const m = ev.data;
+      if (m.t === 'param') { try { this.plug && this.plug.param && this.plug.param(m.id, m.v); } catch (e) {} return; }
+      this.q.push(m); this.q.sort((a, b) => a.time - b.time);
+    };
+  }
+  apply(m) {
+    const p = this.plug; if (!p) return;
+    if (m.t === 'on') p.noteOn && p.noteOn(m.note, m.vel);
+    else if (m.t === 'off') p.noteOff && p.noteOff(m.note);
+    else if (m.t === 'glide') p.glide && p.glide(m.note);
+  }
+  process(inputs, outputs) {
+    const out = outputs[0], L = out[0], R = out[1] || out[0], n = L.length;
+    if (!this.plug) return true;
+    try {
+      let pos = 0;
+      while (pos < n) {
+        let next = n;
+        while (this.q.length) {
+          const off = Math.round((this.q[0].time - currentTime) * sampleRate);
+          if (off <= pos) this.apply(this.q.shift()); else { next = Math.min(n, off); break; }
+        }
+        if (next > pos) { this.plug.process(L, R, pos, next); pos = next; }
+      }
+    } catch (e) { this.port.postMessage({ t: 'err', msg: String(e && e.message || e) }); this.plug = null; }
+    return true;
+  }
+}
+registerProcessor('fmv-host', FMVHost);`;
+let workletReady = false, workletErr = '';
+function initWorklet() {
+  if (!ctx.audioWorklet) { workletErr = 'Este dispositivo no soporta AudioWorklet'; return; }
+  const url = URL.createObjectURL(new Blob([FMV_WORKLET], { type: 'text/javascript' }));
+  ctx.audioWorklet.addModule(url).then(() => { workletReady = true; URL.revokeObjectURL(url); })
+    .catch((e) => { workletErr = 'No se pudo iniciar el motor de mini VST: ' + (e && e.message || e); });
+}
+function miniParams(def) {
+  const v = {}; def.params.forEach(q => { v[q.id] = q.def; });
+  return { vol: 0.8, pan: 0, rev: 0.1, chor: 0, def, v };
+}
+function miniNode(ch) {
+  if (MINI[ch.id]) return MINI[ch.id];
+  if (!workletReady) return null;
+  const d = ch.params.def;
+  const node = new AudioWorkletNode(ctx, 'fmv-host', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { src: d.dsp } });
+  node.onprocessorerror = () => { ch.miniErr = 'El plugin se detuvo por un error'; };
+  node.port.onmessage = (e) => { if (e.data && e.data.t === 'err') { ch.miniErr = e.data.msg; if (ch.onMiniErr) ch.onMiniErr(e.data.msg); } };
+  node.connect(chNodes(ch).in);
+  for (const q of d.params) node.port.postMessage({ t: 'param', id: q.id, v: ch.params.v[q.id] });
+  MINI[ch.id] = node;
+  return node;
+}
+function playMini(ch, note, t, dur, vel) {
+  const node = miniNode(ch);
+  if (!node) return null;
+  node.port.postMessage({ t: 'on', time: t, note, vel });
+  node.port.postMessage({ t: 'off', time: t + dur, note });
+  return { glide: (nn, tt) => node.port.postMessage({ t: 'glide', time: tt, note: nn }) };
+}
+/* valida un archivo .fmv; devuelve la definición limpia o lanza Error con el motivo */
+function parseFmv(text) {
+  let o; try { o = JSON.parse(text); } catch (e) { throw new Error('El archivo no es JSON válido'); }
+  if (!o || o.fmv !== 1) throw new Error('No es un mini VST de Flora Ensamble (falta "fmv": 1)');
+  if (o.kind && o.kind !== 'instrument') throw new Error('Por ahora solo se soportan instrumentos ("kind": "instrument")');
+  if (typeof o.name !== 'string' || !o.name.trim()) throw new Error('Falta el nombre ("name")');
+  if (typeof o.dsp !== 'string' || !o.dsp.trim() || o.dsp.length > 200000) throw new Error('Falta el código "dsp" (o es demasiado largo)');
+  if (!Array.isArray(o.params) || o.params.length > 24) throw new Error('"params" debe ser una lista de hasta 24 parámetros');
+  const seen = new Set();
+  const params = o.params.map((q, i) => {
+    const id = String(q && q.id || '');
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(id) || seen.has(id)) throw new Error('Parámetro ' + (i + 1) + ': "id" inválido o repetido');
+    seen.add(id);
+    const min = +q.min, max = +q.max, def = +q.def;
+    if (![min, max, def].every(isFinite) || !(max > min)) throw new Error('Parámetro "' + id + '": min, max y def deben ser números (max > min)');
+    return { id, name: String(q.name || id).slice(0, 14), min, max, def: clamp(def, min, max), unit: String(q.unit || '').slice(0, 6), curve: q.curve > 0 ? +q.curve : 1 };
+  });
+  try { new Function('sampleRate', o.dsp); } catch (e) { throw new Error('Error de sintaxis en "dsp": ' + e.message); }
+  return { name: o.name.trim().slice(0, 24), author: String(o.author || '').slice(0, 40), desc: String(o.desc || '').slice(0, 120), params, dsp: o.dsp };
+}
+const BUILTIN_MINIS = [{"fmv": 1, "name": "Mini Pluck", "author": "Flora Ensamble", "kind": "instrument", "desc": "Cuerda pulsada (Karplus-Strong)", "params": [{"id": "decay", "name": "Decay", "min": 0, "max": 1, "def": 0.6, "unit": "%"}, {"id": "bright", "name": "Brillo", "min": 0, "max": 1, "def": 0.5, "unit": "%"}, {"id": "vol", "name": "Nivel", "min": 0, "max": 1, "def": 0.7, "unit": "%"}], "dsp": "// Mini Pluck: cuerda pulsada (Karplus-Strong), polifónica.\nreturn class {\n  constructor(sr) { this.sr = sr; this.voices = []; this.decay = 0.6; this.bright = 0.5; this.vol = 0.7; }\n  param(id, v) { this[id] = v; }\n  noteOn(note, vel) {\n    const f = 440 * Math.pow(2, (note - 69) / 12);\n    const n = Math.max(2, Math.round(this.sr / f));\n    const buf = new Float32Array(n);\n    for (let i = 0; i < n; i++) buf[i] = (Math.random() * 2 - 1) * vel;\n    this.voices.push({ note, buf, i: 0, off: false, age: 0 });\n    if (this.voices.length > 14) this.voices.shift();\n  }\n  noteOff(note) { for (const v of this.voices) if (v.note === note) v.off = true; }\n  process(L, R, s, e) {\n    const k = Math.max(0.05, 0.5 * (1 - this.bright * 0.9));\n    const base = 0.985 + 0.0148 * this.decay, g = this.vol * 0.5;\n    for (const v of this.voices) {\n      const b = v.buf, n = b.length, d = v.off ? base * 0.9 : base;\n      let i = v.i;\n      for (let x = s; x < e; x++) {\n        const j = i + 1 === n ? 0 : i + 1, y = b[i];\n        b[i] = d * ((1 - k) * y + k * b[j]);\n        i = j;\n        L[x] += y * g; R[x] += y * g;\n      }\n      v.i = i; v.age += e - s;\n    }\n    this.voices = this.voices.filter(v => v.age < this.sr * 8 && !(v.off && v.age > this.sr * 1.5));\n  }\n};"}];
+function buildMini(ch) {
+  const p = ch.params, d = p.def;
+  const root = h('div', { class: 'plug' });
+  const status = h('div', { class: 'sfst' }, workletErr || ch.miniErr || '');
+  ch.onMiniErr = (m) => { status.textContent = 'Error en el plugin: ' + m; };
+  const fmt = (q) => (v) => q.unit === '%' ? Math.round(((v - q.min) / (q.max - q.min)) * 100) + '%'
+    : (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2)) + (q.unit ? ' ' + q.unit : '');
+  root.append(h('div', { class: 'box' }, h('h4', {}, 'MINI VST · ' + d.name.toUpperCase()),
+    d.author || d.desc ? h('div', { class: 'sfname' }, [d.author, d.desc].filter(Boolean).join(' · ')) : null,
+    status,
+    h('div', { class: 'krow' }, d.params.map(q => knob(q.name, { min: q.min, max: q.max, curve: q.curve, value: p.v[q.id], def: q.def, fmt: fmt(q),
+      onChange: v => { p.v[q.id] = v; save(); if (MINI[ch.id]) MINI[ch.id].port.postMessage({ t: 'param', id: q.id, v }); } })))));
+  root.append(h('div', { class: 'box' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
+  root.append(keyboard(ch));
+  return root;
+}
+async function loadMiniFile(file) {
+  try {
+    const def = parseFmv(await file.text());
+    openPlugin(addChannel('mini', def));
+  } catch (e) {
+    dialog({ title: 'No se pudo cargar el mini VST', text: e.message, ok: 'Entendido', cancel: '' });
+  }
 }
 
 /* =============== piano roll =============== */
@@ -1284,7 +1408,14 @@ function renderRack() {
 $('#rackAdd').onclick = () => {
   const mk = (type) => h('button', { class: 'pitem', onclick: () => { s.close(); openPlugin(addChannel(type)); } },
     h('b', {}, PLUGINS[type].label), h('small', {}, PLUGINS[type].desc));
-  const s = sheet('Agregar plugin', h('div', { class: 'plist' }, mk('sf2'), mk('osc3')));
+  const mkMini = (def) => h('button', { class: 'pitem', onclick: () => { s.close(); openPlugin(addChannel('mini', parseFmv(JSON.stringify(def)))); } },
+    h('b', {}, def.name), h('small', {}, 'Mini VST incluido · ' + def.desc));
+  const fin = h('input', { type: 'file', accept: '.fmv,.json', style: 'display:none' });
+  fin.addEventListener('change', () => { const f = fin.files[0]; fin.remove(); s.close(); if (f) loadMiniFile(f); });
+  document.body.append(fin);
+  const s = sheet('Agregar plugin', h('div', { class: 'plist' }, mk('sf2'), mk('osc3'), ...BUILTIN_MINIS.map(mkMini),
+    h('button', { class: 'pitem', onclick: () => fin.click() }, h('b', {}, '📂 Cargar mini VST (.fmv)'), h('small', {}, 'Desde un archivo de tu dispositivo'))),
+    { onClose: () => setTimeout(() => fin.remove(), 120000) });
 };
 
 /* =============== Mixer y Archivos (solo visual) =============== */

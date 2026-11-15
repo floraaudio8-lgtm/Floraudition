@@ -39,3 +39,6 @@ Por línea de comandos: `./gradlew assembleDebug` → `app/build/outputs/apk/deb
 
 ## Aspecto
 Tema inspirado en FL Studio: grises azulados con relieve, tempo en pantalla LCD naranja, color propio por canal (botón y notas) y clips con cabecera en la playlist.
+
+## Mini VST
+Formato de plugins propio `.fmv` (JSON + código de audio en AudioWorklet). Ver [MINI-VST.md](MINI-VST.md) y `ejemplos/MiniPluck.fmv`.

@@ -1,0 +1,34 @@
+{
+ "fmv": 1,
+ "name": "Mini Pluck",
+ "author": "Flora Ensamble",
+ "kind": "instrument",
+ "desc": "Cuerda pulsada (Karplus-Strong)",
+ "params": [
+  {
+   "id": "decay",
+   "name": "Decay",
+   "min": 0,
+   "max": 1,
+   "def": 0.6,
+   "unit": "%"
+  },
+  {
+   "id": "bright",
+   "name": "Brillo",
+   "min": 0,
+   "max": 1,
+   "def": 0.5,
+   "unit": "%"
+  },
+  {
+   "id": "vol",
+   "name": "Nivel",
+   "min": 0,
+   "max": 1,
+   "def": 0.7,
+   "unit": "%"
+  }
+ ],
+ "dsp": "// Mini Pluck: cuerda pulsada (Karplus-Strong), polifónica.\nreturn class {\n  constructor(sr) { this.sr = sr; this.voices = []; this.decay = 0.6; this.bright = 0.5; this.vol = 0.7; }\n  param(id, v) { this[id] = v; }\n  noteOn(note, vel) {\n    const f = 440 * Math.pow(2, (note - 69) / 12);\n    const n = Math.max(2, Math.round(this.sr / f));\n    const buf = new Float32Array(n);\n    for (let i = 0; i < n; i++) buf[i] = (Math.random() * 2 - 1) * vel;\n    this.voices.push({ note, buf, i: 0, off: false, age: 0 });\n    if (this.voices.length > 14) this.voices.shift();\n  }\n  noteOff(note) { for (const v of this.voices) if (v.note === note) v.off = true; }\n  process(L, R, s, e) {\n    const k = Math.max(0.05, 0.5 * (1 - this.bright * 0.9));\n    const base = 0.985 + 0.0148 * this.decay, g = this.vol * 0.5;\n    for (const v of this.voices) {\n      const b = v.buf, n = b.length, d = v.off ? base * 0.9 : base;\n      let i = v.i;\n      for (let x = s; x < e; x++) {\n        const j = i + 1 === n ? 0 : i + 1, y = b[i];\n        b[i] = d * ((1 - k) * y + k * b[j]);\n        i = j;\n        L[x] += y * g; R[x] += y * g;\n      }\n      v.i = i; v.age += e - s;\n    }\n    this.voices = this.voices.filter(v => v.age < this.sr * 8 && !(v.off && v.age > this.sr * 1.5));\n  }\n};"
+}
