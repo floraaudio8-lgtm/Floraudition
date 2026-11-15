@@ -31,6 +31,8 @@ Pendiente, en este orden sugerido:
 ## Pendiente general (solo cuando el usuario lo pida)
 - [ ] Piano roll de C0 a B10 (numeración C5=60 → 0..131; MIDI llega a 127, definir cómo sonar arriba).
 - [x] Mini VST v1 (instrumentos .fmv en AudioWorklet, ver MINI-VST.md; incluido Mini Pluck). Falta probarlo en teléfono real.
+- [x] Mini Violín (modelado físico, guía de ondas + fricción de arco) incluido. Fuente en ejemplos/fuentes/, se regenera con `python3 tools/embed_minis.py`.
+- [ ] Mini Violín, mejoras: modo polifónico/cuerdas separadas (G D A E), dinámica por velocity más expresiva, arco ↑↓ con cambios de dirección, pizzicato/col legno, trémolo, sordina, reverb de sala propia, expresión por carril de automatización (cuando existan carriles de control).
 - [ ] Mini VST: efectos (insertar en el canal, con entrada de audio), WASM dentro del .fmv, más ejemplos (sintetizador, bajo, kick), editor/validador de .fmv.
 - [ ] Motor de audio como servicio nativo (latencia/segundo plano) y, más adelante, versión de escritorio con modo servidor para VST de PC.
 - [ ] Cargador de plugins WAM.

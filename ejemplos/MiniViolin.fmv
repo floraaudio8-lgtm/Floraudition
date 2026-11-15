@@ -1,0 +1,125 @@
+{
+ "fmv": 1,
+ "name": "Mini Violín",
+ "author": "Flora Ensamble",
+ "kind": "instrument",
+ "desc": "Violín monofónico por modelado físico (guía de ondas + fricción de arco)",
+ "params": [
+  {
+   "id": "bow",
+   "name": "Presión arco",
+   "min": 0,
+   "max": 1,
+   "def": 0.5,
+   "unit": "%"
+  },
+  {
+   "id": "speed",
+   "name": "Veloc. arco",
+   "min": 0,
+   "max": 1,
+   "def": 0.6,
+   "unit": "%"
+  },
+  {
+   "id": "pos",
+   "name": "Pos. arco",
+   "min": 0.05,
+   "max": 0.5,
+   "def": 0.13,
+   "unit": ""
+  },
+  {
+   "id": "bright",
+   "name": "Brillo",
+   "min": 0,
+   "max": 1,
+   "def": 0.6,
+   "unit": "%"
+  },
+  {
+   "id": "noise",
+   "name": "Ruido arco",
+   "min": 0,
+   "max": 1,
+   "def": 0.1,
+   "unit": "%"
+  },
+  {
+   "id": "attack",
+   "name": "Ataque",
+   "min": 5,
+   "max": 500,
+   "def": 60,
+   "unit": "ms",
+   "curve": 2
+  },
+  {
+   "id": "release",
+   "name": "Release",
+   "min": 20,
+   "max": 1000,
+   "def": 150,
+   "unit": "ms",
+   "curve": 2
+  },
+  {
+   "id": "vibDepth",
+   "name": "Vib. prof.",
+   "min": 0,
+   "max": 100,
+   "def": 25,
+   "unit": "ct"
+  },
+  {
+   "id": "vibRate",
+   "name": "Vib. veloc.",
+   "min": 2,
+   "max": 9,
+   "def": 5.5,
+   "unit": "Hz"
+  },
+  {
+   "id": "vibDelay",
+   "name": "Vib. retardo",
+   "min": 0,
+   "max": 1500,
+   "def": 350,
+   "unit": "ms"
+  },
+  {
+   "id": "glide",
+   "name": "Portamento",
+   "min": 0,
+   "max": 500,
+   "def": 80,
+   "unit": "ms",
+   "curve": 2
+  },
+  {
+   "id": "body",
+   "name": "Cuerpo",
+   "min": 0,
+   "max": 1,
+   "def": 0.5,
+   "unit": "%"
+  },
+  {
+   "id": "tune",
+   "name": "Afinación",
+   "min": -50,
+   "max": 50,
+   "def": 0,
+   "unit": "ct"
+  },
+  {
+   "id": "vol",
+   "name": "Nivel",
+   "min": 0,
+   "max": 1,
+   "def": 0.7,
+   "unit": "%"
+  }
+ ],
+ "dsp": "// Mini Violín — violín monofónico por modelado físico (guía de ondas + fricción de arco).\n// Cuerda = dos líneas de retardo (puente y cejuela) con pérdidas; el arco inyecta energía\n// mediante una curva de fricción que depende de la velocidad relativa arco-cuerda.\nreturn class {\n  constructor(sr) {\n    this.sr = sr;\n    this.N = 4096;\n    this.nb = new Float32Array(this.N);   // línea hacia la cejuela\n    this.bb = new Float32Array(this.N);   // línea hacia el puente\n    this.w = 0;\n    // parámetros (se sobreescriben desde param())\n    this.bow = 0.5; this.speed = 0.6; this.pos = 0.13; this.bright = 0.6; this.noise = 0.1;\n    this.attack = 60; this.release = 150; this.vibDepth = 25; this.vibRate = 5.5; this.vibDelay = 350;\n    this.glide = 80; this.body = 0.5; this.vol = 0.7; this.tune = 0;\n    this.gate = false; this.cur = -1; this.vel = 0.8;\n    this.f = 440; this.tf = 440; this.env = 0; this.t = 0; this.ph = 0; this.lp = 0; this.idle = true;\n    this.rand = 12345;\n    // resonancias del cuerpo (filtros pasa-banda)\n    this.res = [[275, 7, 1.0], [460, 6, 0.8], [700, 5, 0.6], [1100, 4, 0.5], [2800, 3, 0.5]].map(([fc, q, g]) => {\n      const w0 = 2 * Math.PI * fc / sr, al = Math.sin(w0) / (2 * q), a0 = 1 + al;\n      return { b0: al / a0, b2: -al / a0, a1: -2 * Math.cos(w0) / a0, a2: (1 - al) / a0, x1: 0, x2: 0, y1: 0, y2: 0, g };\n    });\n  }\n  param(id, v) { this[id] = v; }\n  hz(note) { return 440 * Math.pow(2, (note - 69) / 12); }\n  noteOn(note, vel) {\n    this.vel = vel; this.cur = note; this.tf = this.hz(note); this.gate = true;\n    if (this.env > 0.05 && !this.idle) return;       // legato: se mantiene el arco y la cuerda, solo cambia la altura\n    this.f = this.tf; this.t = 0; this.ph = 0;\n    if (this.idle) { this.nb.fill(0); this.bb.fill(0); this.lp = 0; }\n    this.idle = false;\n  }\n  noteOff(note) { if (note === this.cur) this.gate = false; }\n  glide(note) { this.cur = note; this.tf = this.hz(note); }\n  rd(buf, d) {                                       // lectura con retardo fraccionario\n    const p = this.w - d, i = Math.floor(p), fr = p - i, N = this.N;\n    return buf[(i + N * 4) % N] * (1 - fr) + buf[(i + 1 + N * 4) % N] * fr;\n  }\n  process(L, R, s, e) {\n    if (this.idle) return;\n    const sr = this.sr, N = this.N;\n    const kA = 1 - Math.exp(-1 / Math.max(1, this.attack * 0.001 * sr * 0.35));\n    const kR = 1 - Math.exp(-1 / Math.max(1, this.release * 0.001 * sr * 0.35));\n    const kG = this.glide < 1 ? 1 : 1 - Math.exp(-1 / (this.glide * 0.001 * sr * 0.35));\n    const c = 0.25 + 0.7 * this.bright, comp = (1 - c) / c;       // filtro de pérdidas y su retardo de fase\n    const slope = 5 - 4 * this.bow;\n    const bowV = (0.15 + 0.85 * this.speed) * (0.45 + 0.55 * this.vel);\n    const wob = this.vibDelay * 0.001 * sr, ramp = 0.3 * sr;\n    let peak = 0;\n    for (let n = s; n < e; n++) {\n      this.f += (this.tf - this.f) * kG;\n      // vibrato (aparece tras el retardo) y afinación fina\n      this.t++;\n      const vd = Math.min(1, Math.max(0, (this.t - wob) / ramp));\n      this.ph += 2 * Math.PI * this.vibRate / sr; if (this.ph > 6.2831853) this.ph -= 6.2831853;\n      const cents = this.tune + this.vibDepth * vd * Math.sin(this.ph);\n      const fr = this.f * Math.pow(2, cents / 1200);\n      const Ltot = Math.max(8, sr / fr - comp + 0.1);\n      const bD = Math.max(2, Ltot * this.pos), nD = Math.max(2, Ltot - bD);\n      // envolvente del arco\n      if (this.gate) this.env += (1 - this.env) * kA; else this.env -= this.env * kR;\n      // línea del puente -> filtro de pérdidas -> reflexión\n      const bo = this.rd(this.bb, bD), no = this.rd(this.nb, nD);\n      this.lp += c * (bo - this.lp);\n      const loss = this.gate ? 0.9985 : 0.97;                       // al soltar, el dedo/arco amortigua\n      const bridgeRefl = -this.lp * loss, nutRefl = -no * 0.9995;\n      const sv = bridgeRefl + nutRefl;\n      this.rand = (this.rand * 1664525 + 1013904223) | 0;\n      const nz = ((this.rand >>> 8) / 8388608 - 1) * this.noise * 0.06;\n      const dv = this.env * bowV + nz * this.env - sv;\n      let tb = Math.abs((dv + 0.001) * slope) + 0.75; tb = Math.pow(tb, -4); if (tb > 1) tb = 1; if (tb < 0.0001) tb = 0.0001;\n      const nv = dv * tb;\n      this.nb[this.w] = bridgeRefl + nv;\n      this.bb[this.w] = nutRefl + nv;\n      this.w = (this.w + 1) % N;\n      let y = this.lp * 2.2, bs = 0;\n      for (const r of this.res) {                                   // cuerpo del violín\n        const o = r.b0 * y + r.b2 * r.x2 - r.a1 * r.y1 - r.a2 * r.y2;\n        r.x2 = r.x1; r.x1 = y; r.y2 = r.y1; r.y1 = o; bs += o * r.g;\n      }\n      y = y * (1 - 0.55 * this.body) + bs * this.body * 2.2;\n      y = Math.tanh(y * 1.6) * this.vol * 0.55;\n      L[n] += y; R[n] += y;\n      const a = Math.abs(y); if (a > peak) peak = a;\n    }\n    if (!this.gate && this.env < 0.001 && peak < 0.0004) this.idle = true;   // fin de la nota: se apaga el motor\n  }\n};"
+}

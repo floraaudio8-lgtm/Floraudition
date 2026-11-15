@@ -42,3 +42,8 @@ Las notas llegan con precisión de muestra: el motor parte cada bloque en el ins
 ## Límites de la versión 1
 - Solo instrumentos (sin entrada de audio). Sin cambios de código en caliente. Código de hasta 200 000 caracteres.
 - Probado en navegador; el AudioWorklet dentro del WebView de Android aún no se probó en un teléfono real.
+
+## Plugins incluidos
+- **Mini Pluck**: cuerda pulsada (Karplus-Strong), polifónica.
+- **Mini Violín**: violín monofónico por modelado físico propio (guía de ondas con fricción de arco, vibrato con retardo, legato con portamento, resonancias de cuerpo). No es una copia de ningún producto comercial. Si una nota empieza mientras suena otra, hace legato en vez de re-atacar.
+Las fuentes están en `ejemplos/fuentes/*.dsp.js`; `python3 tools/embed_minis.py` genera los `.fmv` y los incluye en la app.
