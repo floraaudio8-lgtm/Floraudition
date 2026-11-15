@@ -10,7 +10,11 @@ import android.os.Bundle;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
 import android.util.Base64;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -26,6 +30,8 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 7;
     private static final int REQ_SAVE = 8;
     private byte[] pendingSave;
+    private String incomingName;
+    private byte[] incomingBytes;
     private static final int BG = Color.parseColor("#14171B");
 
     private WebView web;
@@ -91,6 +97,17 @@ public class MainActivity extends Activity {
             }
         }, "AndroidBridge");
 
+        web.addJavascriptInterface(new Object() {
+            // Archivo .FEP recibido desde el explorador: "nombre\nbase64", o "" si no hay
+            @JavascriptInterface
+            public String takeIncoming() {
+                if (incomingBytes == null) return "";
+                String r = incomingName + "\n" + Base64.encodeToString(incomingBytes, Base64.NO_WRAP);
+                incomingBytes = null; incomingName = null;
+                return r;
+            }
+        }, "AndroidIncoming");
+
         web.setWebChromeClient(new WebChromeClient() {
             // Selector de archivos para cargar .sf2
             @Override
@@ -111,10 +128,48 @@ public class MainActivity extends Activity {
             }
         });
 
+        readIncoming(getIntent());
         if (state == null) {
             web.loadUrl("file:///android_asset/index.html");
         } else {
             web.restoreState(state);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (readIncoming(intent)) web.evaluateJavascript("window.checkIncoming&&window.checkIncoming()", null);
+    }
+
+    /** Lee el archivo de un intent VIEW (abrir .FEP desde el explorador de archivos). */
+    private boolean readIncoming(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || intent.getData() == null) return false;
+        Uri uri = intent.getData();
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return false;
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n, total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > 64 * 1024 * 1024) return false;
+                out.write(buf, 0, n);
+            }
+            String name = "proyecto.FEP";
+            try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    int ix = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (ix >= 0 && c.getString(ix) != null) name = c.getString(ix);
+                }
+            } catch (Exception ignored) { }
+            incomingBytes = out.toByteArray();
+            incomingName = name;
+            return true;
+        } catch (Exception e) {
+            Toast.makeText(this, "No se pudo abrir el archivo", Toast.LENGTH_LONG).show();
+            return false;
         }
     }
 

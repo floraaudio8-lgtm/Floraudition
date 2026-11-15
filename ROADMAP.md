@@ -11,7 +11,7 @@ Para retomar en una sesión nueva de Claude: escribir **"Seguir"** y apuntar a e
 - Piano roll: lápiz, borrar, notas slide, paneles colapsables, zoom con pellizco.
 - Patterns de largo libre; la playlist muestra clips con su largo real y vista previa de notas.
 - Tema visual estilo FL Studio (color por canal, relieve, LCD naranja).
-- Botón FILE (junto al CPU): guardar proyecto como .FEP (selector de guardado de Android vía puente nativo).
+- Botón FILE: Guardar y Abrir proyecto .FEP; Android ofrece "Flora Ensamble" al abrir archivos .FEP desde el explorador (intent-filter).
 - Envolventes en ms (0–1000): SF2 suma sobre la del soundfont (0 = original); 3x Osc parte de su valor por defecto.
 
 ## Piano roll: funciones de FL Studio (pedido: "todas las de FL Studio de PC", por tandas)
@@ -29,7 +29,6 @@ Pendiente, en este orden sugerido:
 - [ ] Rango C0–B10 (numeración C5=60 → 0..131).
 
 ## Pendiente general (solo cuando el usuario lo pida)
-- [ ] Cargar proyecto .FEP (por ahora FILE solo guarda).
 - [ ] Piano roll de C0 a B10 (numeración C5=60 → 0..131; MIDI llega a 127, definir cómo sonar arriba).
 - [ ] Plugin nativo pequeño (recomendado: WASM en AudioWorklet); falta elegir qué efecto/sintetizador.
 - [ ] Cargador de plugins WAM.

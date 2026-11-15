@@ -653,7 +653,7 @@ function dialog({ title, text, value = '', input = false, ok = 'Aceptar', cancel
     const bg = h('div', { class: 'dlg' }, h('div', { class: 'dbox' },
       h('b', {}, title), text ? h('p', {}, text) : null, inp,
       h('div', { class: 'dact' },
-        h('button', { onclick: () => done(null) }, cancel),
+        cancel ? h('button', { onclick: () => done(null) }, cancel) : null,
         h('button', { class: 'ok', onclick: () => done(input ? inp.value : true) }, ok))));
     $('#overlay').append(bg);
     if (inp) setTimeout(() => { inp.focus(); inp.select(); }, 50);
@@ -1428,8 +1428,43 @@ function saveProject() {
   const a = h('a', { href: URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' })), download: name });
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
+async function importProject(text, name) {
+  let o;
+  try { o = JSON.parse(text); } catch (e) { o = null; }
+  const pr = o && o.fep && o.project;
+  if (!pr || !pr.patterns || !pr.playlist || !pr.patterns[pr.cur] || !Array.isArray(pr.channels)) {
+    await dialog({ title: 'No se pudo abrir', text: 'El archivo no es un proyecto de Flora Ensamble válido (.FEP).', ok: 'Entendido', cancel: '' });
+    return;
+  }
+  if (!await dialog({ title: 'Abrir proyecto', text: '«' + (name || 'proyecto') + '» reemplaza el proyecto actual. ¿Continuar?', ok: 'Abrir' })) return;
+  stop();
+  S = Object.assign(defaultState(), pr);
+  S.ui = Object.assign(defaultState().ui, pr.ui || {});
+  saveNow();
+  location.reload();                       // arranca limpio con el proyecto cargado
+}
+function openProject() {
+  const inp = h('input', { type: 'file', accept: '.fep,.FEP', style: 'display:none' });
+  inp.addEventListener('change', async () => {
+    const f = inp.files && inp.files[0]; inp.remove();
+    if (f) importProject(await f.text(), f.name);
+  });
+  document.body.append(inp); inp.click();
+}
+// archivo .FEP abierto desde el explorador de Android
+window.checkIncoming = () => {
+  if (!window.AndroidIncoming) return;
+  const r = AndroidIncoming.takeIncoming();
+  if (!r) return;
+  const i = r.indexOf('\n'), name = r.slice(0, i), bin = atob(r.slice(i + 1));
+  const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+  importProject(new TextDecoder().decode(bytes), name);
+};
+setTimeout(() => window.checkIncoming(), 400);
 $('#btnFile').addEventListener('click', () => {
   const sh = sheet('File', h('div', { class: 'fmenu' },
+    h('button', { onclick: () => { openProject(); sh.close(); } },
+      h('b', {}, 'Abrir proyecto'), h('small', {}, 'Elegir un archivo .FEP')),
     h('button', { onclick: () => { saveProject(); sh.close(); } },
       h('b', {}, 'Guardar proyecto'), h('small', {}, 'Archivo .FEP (Flora Ensamble Project)'))));
 });

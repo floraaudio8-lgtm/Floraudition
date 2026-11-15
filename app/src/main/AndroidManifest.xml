@@ -20,6 +20,30 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Abrir archivos .FEP (Flora Ensamble Project) desde el explorador de archivos -->
+            <intent-filter android:label="Flora Ensamble">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.FEP" />
+                <data android:pathPattern=".*\\.fep" />
+                <data android:pathPattern=".*\\.Fep" />
+                <data android:pathPattern=".*\\..*\\.FEP" />
+                <data android:pathPattern=".*\\..*\\.fep" />
+                <data android:pathPattern=".*\\..*\\..*\\.FEP" />
+                <data android:pathPattern=".*\\..*\\..*\\.fep" />
+            </intent-filter>
+            <intent-filter android:label="Flora Ensamble">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/x-flora-ensamble" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>
