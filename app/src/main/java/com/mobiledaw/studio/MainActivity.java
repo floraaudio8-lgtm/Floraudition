@@ -10,16 +10,22 @@ import android.os.Bundle;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
+import android.widget.Toast;
+import java.io.OutputStream;
 
 /** Contenedor nativo: muestra la interfaz y el motor de audio (carpeta www) en un WebView a pantalla completa. */
 public class MainActivity extends Activity {
 
     private static final int REQ_FILE = 7;
+    private static final int REQ_SAVE = 8;
+    private byte[] pendingSave;
     private static final int BG = Color.parseColor("#14171B");
 
     private WebView web;
@@ -64,6 +70,27 @@ public class MainActivity extends Activity {
         s.setBuiltInZoomControls(false);
         s.setSupportZoom(false);
 
+        // Puente para guardar el proyecto (.FEP) con el selector de guardado del sistema
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void saveFile(String name, String base64) {
+                final byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                runOnUiThread(() -> {
+                    pendingSave = bytes;
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("application/octet-stream");
+                    i.putExtra(Intent.EXTRA_TITLE, name);
+                    try {
+                        startActivityForResult(i, REQ_SAVE);
+                    } catch (Exception e) {
+                        pendingSave = null;
+                        Toast.makeText(MainActivity.this, "No se pudo abrir el selector de archivos", Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }, "AndroidBridge");
+
         web.setWebChromeClient(new WebChromeClient() {
             // Selector de archivos para cargar .sf2
             @Override
@@ -101,6 +128,19 @@ public class MainActivity extends Activity {
                 }
                 chooser.onReceiveValue(result);
                 chooser = null;
+            }
+            return;
+        }
+        if (requestCode == REQ_SAVE) {
+            byte[] bytes = pendingSave;
+            pendingSave = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && bytes != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                    out.write(bytes);
+                    Toast.makeText(this, "Proyecto guardado", Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                    Toast.makeText(this, "No se pudo guardar el archivo", Toast.LENGTH_LONG).show();
+                }
             }
             return;
         }

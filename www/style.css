@@ -349,3 +349,13 @@ button:disabled{box-shadow:none}
 .sbar.hz .sthumb{top:2px;bottom:2px}
 .sbar.v .sthumb{left:2px;right:2px}
 .sbar.off .sthumb{opacity:.35}
+
+.filebtn{flex:none;height:38px;padding:0 10px;font-weight:700;font-size:12px;letter-spacing:.04em;color:#ffa534}
+.cpu{margin-left:0;flex:1;min-width:44px}
+#top .row1{gap:5px}
+.fmenu{display:flex;flex-direction:column;gap:8px;padding:4px}
+.fmenu button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px 14px;text-align:left;min-height:52px}
+.fmenu small{color:#aab4be;font-size:12px}
+.bpm input{width:70px;font-size:16px;letter-spacing:0}.bpm button{width:22px}
+.seg button{padding:0 6px 0 16px;font-size:10.5px}.seg button::before{left:5px}.bpm input{width:64px;font-size:15px}.filebtn{padding:0 8px}.cpu{min-width:36px}
+.tbtn{width:40px;min-width:40px}.bpm input{width:70px;font-size:14px;padding:0}.bpm button{width:18px}.cpu small{white-space:nowrap;font-size:9px}

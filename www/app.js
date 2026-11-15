@@ -1256,4 +1256,28 @@ function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.s
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
 window.__daw = { S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+
+/* =============== Archivo: guardar proyecto (.FEP) =============== */
+function projectFileName() {
+  const n = ((S.patterns[S.cur] && S.patterns[S.cur].name) || 'Proyecto').replace(/[\\/:*?"<>|]+/g, '').trim() || 'Proyecto';
+  return 'Flora Ensamble - ' + n + '.FEP';
+}
+function saveProject() {
+  const json = JSON.stringify({ fep: 1, app: 'Flora Ensamble', saved: new Date().toISOString(), project: S }, null, 1);
+  const name = projectFileName();
+  const bytes = new TextEncoder().encode(json);
+  if (window.AndroidBridge && AndroidBridge.saveFile) {            // app Android: selector de guardado del sistema
+    let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    AndroidBridge.saveFile(name, btoa(bin));
+    return;
+  }
+  const a = h('a', { href: URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' })), download: name });
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+$('#btnFile').addEventListener('click', () => {
+  const sh = sheet('File', h('div', { class: 'fmenu' },
+    h('button', { onclick: () => { saveProject(); sh.close(); } },
+      h('b', {}, 'Guardar proyecto'), h('small', {}, 'Archivo .FEP (Flora Ensamble Project)'))));
+});
 })();
+
