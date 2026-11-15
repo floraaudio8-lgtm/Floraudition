@@ -860,11 +860,16 @@ function openPlugin(ch) {
 
 /* =============== piano roll =============== */
 const ICON_PENCIL = '<svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+const ICON_SELECT = '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.5"/><path d="M10 10l1 7 2-2.5 3 .5z"/></svg>';
 const ICON_ERASER = '<svg viewBox="0 0 24 24"><path d="M15.1 3.5a2 2 0 0 1 2.8 0l3.6 3.6a2 2 0 0 1 0 2.8L12 19.4H20v2H8.2l-4.6-4.6a2 2 0 0 1 0-2.8L15.1 3.5zM6 15.2l3.2 3.2 5.2-5.2-3.2-3.2L6 15.2z"/></svg>';
 function openRoll(ch) {
   const LO = 36, HI = 95, KEYW = 56, RULH = 24, NROWS = HI - LO + 1, HANDLE = 18, MAXSTEPS = MAXBARS * STEPS;
   let COLW = clamp(S.ui.rx || 42, 16, 140), ROWH2 = clamp(S.ui.ry || 26, 14, 60);
-  let tool = 'pencil', slide = false, len = 1;
+  let tool = 'pencil', slide = false, len = 1, snap = 1;
+  const sel = new Set();                                              // notas seleccionadas
+  const undoS = [], redoS = [];
+  const snapArr = () => JSON.stringify(arr());
+  const snapLen = (s0, sEnd) => Math.max(snap, (Math.floor(sEnd / snap) + 1) * snap - s0);
   const pat = S.patterns[S.cur];
   const arr = () => pat.notes[ch.id] || (pat.notes[ch.id] = []);
   const isBlack = (p) => [1, 3, 6, 8, 10].includes(p % 12);
@@ -877,7 +882,8 @@ function openRoll(ch) {
   for (let p = HI; p >= LO; p--) keys.append(h('div', { class: 'rkey' + (isBlack(p) ? ' blk' : ''), 'data-p': p }, p % 12 === 0 ? noteName(p) : ''));
   const stripes = h('div', { class: 'rstripes' });
   const notesEl = h('div', { class: 'rnotes' });
-  const area = h('div', { class: 'rarea' }, stripes, notesEl);
+  const band = h('div', { class: 'rband' });
+  const area = h('div', { class: 'rarea' }, stripes, notesEl, band);
   grid.append(h('div', { class: 'rcorner' }), ruler, keys, area);
   const V = 'linear-gradient(to right,#12161a 1px,transparent 1px),linear-gradient(to right,#232a30 1px,transparent 1px),linear-gradient(to right,#2f373e 1px,transparent 1px)';
 
@@ -885,7 +891,7 @@ function openRoll(ch) {
     notesEl.innerHTML = '';
     for (const n of arr()) {
       if (n.p < LO || n.p > HI) continue;
-      notesEl.append(h('div', { class: 'rn' + (n.sl ? ' sl' : ''),
+      notesEl.append(h('div', { class: 'rn' + (n.sl ? ' sl' : '') + (sel.has(n) ? ' sel' : ''),
         style: `left:${n.s * COLW}px;top:${(HI - n.p) * ROWH2}px;width:${n.l * COLW - 1}px;height:${ROWH2 - 1}px` },
         (n.sl ? '↗ ' : '') + noteName(n.p)));
     }
@@ -926,7 +932,7 @@ function openRoll(ch) {
   const noteAt = (s, p) => arr().find(n => n.p === p && s >= n.s && s < n.s + n.l);
   function setLen(n, l) { n.l = clamp(l, 1, MAXSTEPS - n.s); len = n.l; fit(); }
   function place(s, p) {
-    const n = { s, p, l: Math.min(len, MAXSTEPS - s) };
+    const n = { s, p, l: Math.min(Math.max(len, snap), MAXSTEPS - s) };
     if (slide) n.sl = true;
     arr().push(n); preview(ch, p); fit();
     return n;
@@ -945,8 +951,25 @@ function openRoll(ch) {
     const c = cellAt(e, true);
     if (op.type === 'new') {
       if (!op.note && Math.abs(e.clientX - op.x0) > 6) op.note = place(op.s, op.p);
-      if (op.note) setLen(op.note, c.s - op.s + 1);
-    } else if (op.type === 'resize') { op.moved = true; setLen(op.n, c.s - op.n.s + 1); }
+      if (op.note) setLen(op.note, snapLen(op.s, c.s));
+    } else if (op.type === 'resize') { op.moved = true; setLen(op.n, snapLen(op.n.s, c.s)); }
+    else if (op.type === 'move') {
+      let ds = Math.round((c.s - op.s0) / snap) * snap, dp = c.p - op.p0;
+      for (const o of op.orig) {
+        ds = clamp(ds, -o.s, MAXSTEPS - o.l - o.s); dp = clamp(dp, LO - o.p, HI - o.p);
+      }
+      if (ds !== op.ds || dp !== op.dp) {
+        op.moved = true; op.ds = ds; op.dp = dp;
+        for (const o of op.orig) { o.n.s = o.s + ds; o.n.p = o.p + dp; }
+        if (dp !== op.lastP) { op.lastP = dp; preview(ch, op.orig[0].n.p); }
+        fit();
+      }
+    } else if (op.type === 'band') {
+      const r = area.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      op.x1 = x; op.y1 = y; op.moved = true;
+      Object.assign(band.style, { display: 'block', left: Math.min(op.x0, x) + 'px', top: Math.min(op.y0, y) + 'px',
+        width: Math.abs(x - op.x0) + 'px', height: Math.abs(y - op.y0) + 'px' });
+    }
   }
   // al arrastrar cerca del borde, la vista avanza sola para poder seguir alargando la nota
   function stopAuto() { clearInterval(auto); auto = 0; }
@@ -967,11 +990,22 @@ function openRoll(ch) {
     const c = cellAt(e); if (!c) return;
     try { grid.setPointerCapture(e.pointerId); } catch (_) {}
     lastE = { clientX: e.clientX, clientY: e.clientY };
-    if (tool === 'erase' || (e.pointerType === 'mouse' && e.button === 2)) { op = { type: 'erase' }; eraseAt(c); return; }
+    if (tool === 'erase' || (e.pointerType === 'mouse' && e.button === 2)) { op = { type: 'erase', before: snapArr() }; eraseAt(c); return; }
     const n = noteAt(c.s, c.p);
-    if (n) op = { type: c.x >= (n.s + n.l) * COLW - HANDLE ? 'resize' : 'tap', n };
-    else op = { type: 'new', s: c.s, p: c.p, x0: e.clientX, note: null };
-    if (op.type !== 'tap') startAuto();
+    if (tool === 'select') {
+      if (n && c.x >= (n.s + n.l) * COLW - HANDLE) op = { type: 'resize', n };
+      else if (n) {
+        if (!sel.has(n)) { sel.clear(); sel.add(n); draw(); updSel(); }
+        op = { type: 'move', s0: c.s, p0: c.p, ds: 0, dp: 0, lastP: 0, orig: [...sel].map(m => ({ n: m, s: m.s, p: m.p, l: m.l })) };
+        preview(ch, n.p);
+      } else {
+        const r = area.getBoundingClientRect();
+        op = { type: 'band', x0: e.clientX - r.left, y0: e.clientY - r.top, x1: 0, y1: 0 };
+      }
+    } else if (n) op = { type: c.x >= (n.s + n.l) * COLW - HANDLE ? 'resize' : 'tap', n };
+    else op = { type: 'new', s: c.s - c.s % snap, p: c.p, x0: e.clientX, note: null };
+    op.before = snapArr();
+    if (op.type !== 'tap' && op.type !== 'band') startAuto();
   });
   grid.addEventListener('pointermove', (e) => {
     if (!ptrs.has(e.pointerId)) return;
@@ -985,6 +1019,23 @@ function openRoll(ch) {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.delete(e.pointerId);
     stopAuto();
+    if (op && op.type === 'band') {
+      band.style.display = 'none';
+      if (e.type === 'pointerup') {
+        if (!op.moved) { if (sel.size) { sel.clear(); draw(); updSel(); } }
+        else {
+          const x0 = Math.min(op.x0, op.x1), x1 = Math.max(op.x0, op.x1), y0 = Math.min(op.y0, op.y1), y1 = Math.max(op.y0, op.y1);
+          sel.clear();
+          for (const n of arr()) {
+            const nx0 = n.s * COLW, nx1 = (n.s + n.l) * COLW, ny0 = (HI - n.p) * ROWH2, ny1 = ny0 + ROWH2;
+            if (nx1 > x0 && nx0 < x1 && ny1 > y0 && ny0 < y1) sel.add(n);
+          }
+          draw(); updSel();
+        }
+      }
+      op = null; return;
+    }
+    if (op && op.before !== undefined && snapArr() !== op.before) { undoS.push(op.before); if (undoS.length > 80) undoS.shift(); redoS.length = 0; updSel(); }
     if (op && e.type === 'pointerup') {
       if (op.type === 'new' && !op.note) place(op.s, op.p);
       else if (op.type === 'tap' || (op.type === 'resize' && !op.moved)) {
@@ -1013,22 +1064,56 @@ function openRoll(ch) {
   const setHint = () => {
     hintTxt.textContent = (tool === 'pencil'
       ? 'Lápiz: tocá para poner una nota; arrastrá hacia los lados para darle largo, o arrastrá el borde derecho de una nota para cambiarle el tamaño.'
-      : 'Borrar: tocá o arrastrá sobre las notas para eliminarlas.')
+      : tool === 'select'
+        ? 'Seleccionar: arrastrá en vacío para marcar con un rectángulo; arrastrá una nota marcada para moverla (todas juntas). Abajo: duplicar, transponer, borrar.'
+        : 'Borrar: tocá o arrastrá sobre las notas para eliminarlas.')
       + (slide ? ' Slide activo: las notas nuevas se deslizan desde la nota que suena (tocá una nota para convertirla).' : '')
       + ' El pattern crece solo: no tiene límite de largo. Dos dedos: desplazar y pellizcar para hacer zoom.';
   };
   const bPencil = h('button', { class: 'rtool on', 'aria-label': 'Lápiz', html: ICON_PENCIL });
   const bErase = h('button', { class: 'rtool', 'aria-label': 'Borrar', html: ICON_ERASER });
-  const pick = (t) => { tool = t; bPencil.classList.toggle('on', t === 'pencil'); bErase.classList.toggle('on', t === 'erase'); setHint(); };
-  bPencil.onclick = () => pick('pencil'); bErase.onclick = () => pick('erase');
+  const bSelT = h('button', { class: 'rtool', 'aria-label': 'Seleccionar', html: ICON_SELECT });
+  const pick = (t) => { tool = t; bPencil.classList.toggle('on', t === 'pencil'); bErase.classList.toggle('on', t === 'erase'); bSelT.classList.toggle('on', t === 'select'); setHint(); };
+  bPencil.onclick = () => pick('pencil'); bErase.onclick = () => pick('erase'); bSelT.onclick = () => pick('select');
   const bHelp = h('button', { class: 'rchip', 'aria-label': 'Mostrar ayuda', onclick: () => { S.ui.rollHint = true; applyRoll(); save(); } }, '?');
   const bSlide = h('button', { class: 'rchip', onclick: () => { slide = !slide; bSlide.classList.toggle('on', slide); setHint(); } }, '↗ SLIDE');
-  const bar = h('div', { class: 'rbar' }, bPencil, bErase, bSlide, bHelp,
+  const bar = h('div', { class: 'rbar' }, bPencil, bErase, bSelT, bSlide, bHelp,
     h('button', { style: 'margin-left:auto', onclick: async () => {
-      if (await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pat.notes[ch.id] = []; fit(); save(); }
+      if (await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pushUndo(); pat.notes[ch.id] = []; sel.clear(); fit(); save(); updSel(); }
     } }, 'Limpiar'));
   setHint();
-  const ropts = h('div', { class: 'ropts' }, bar, hint);
+  /* --- snap, deshacer y acciones sobre la selección --- */
+  function pushUndo() { undoS.push(snapArr()); redoS.length = 0; }
+  function restore(json) { pat.notes[ch.id] = JSON.parse(json); sel.clear(); fit(); save(); updSel(); }
+  function undo() { if (!undoS.length) return; redoS.push(snapArr()); restore(undoS.pop()); }
+  function redo() { if (!redoS.length) return; undoS.push(snapArr()); restore(redoS.pop()); }
+  const act = (fn) => () => { if (!sel.size) return; pushUndo(); fn([...sel]); fit(); save(); updSel(); };
+  function selectAll() { sel.clear(); arr().forEach(n => sel.add(n)); draw(); updSel(); }
+  const shift = (d) => act((ns) => {
+    if (ns.some(n => n.p + d < LO || n.p + d > HI)) return;
+    ns.forEach(n => { n.p += d; }); preview(ch, ns[0].p);
+  });
+  const dup = act((ns) => {
+    const a = Math.min(...ns.map(n => n.s)), b = Math.max(...ns.map(n => n.s + n.l));
+    const span = Math.ceil((b - a) / snap) * snap, copies = [];
+    for (const n of ns) if (n.s + span + n.l <= MAXSTEPS) copies.push(Object.assign({}, n, { s: n.s + span }));
+    sel.clear(); copies.forEach(n => { arr().push(n); sel.add(n); });
+  });
+  const del = act((ns) => { pat.notes[ch.id] = arr().filter(n => !sel.has(n)); sel.clear(); });
+  const snapSel = h('select', { class: 'rsnap', 'aria-label': 'Snap (cuadrícula)',
+    onchange: (e) => { snap = +e.target.value; len = snap; } },
+    [['1', 'Snap 1/16'], ['2', 'Snap 1/8'], ['4', 'Snap 1/4'], ['8', 'Snap 1/2'], ['16', 'Snap compás']].map(([v, t]) => h('option', { value: v }, t)));
+  const bUndo = h('button', { class: 'rchip', 'aria-label': 'Deshacer', onclick: undo }, '↶');
+  const bRedo = h('button', { class: 'rchip', 'aria-label': 'Rehacer', onclick: redo }, '↷');
+  const selBtns = [['Todo', selectAll, false], ['Dup', dup, true], ['+1', shift(1), true], ['−1', shift(-1), true],
+    ['+12', shift(12), true], ['−12', shift(-12), true], ['Supr', del, true]]
+    .map(([t, fn, needs]) => { const b = h('button', { class: 'rchip', onclick: fn }, t); b.dataset.needs = needs ? '1' : ''; return b; });
+  function updSel() {
+    bUndo.disabled = !undoS.length; bRedo.disabled = !redoS.length;
+    selBtns.forEach(b => { b.disabled = !!b.dataset.needs && !sel.size; });
+  }
+  const bar2 = h('div', { class: 'rbar rbar2' }, snapSel, bUndo, bRedo, selBtns);
+  const ropts = h('div', { class: 'ropts' }, bar, bar2, hint);
   function applyRoll() {
     ropts.style.display = S.ui.roll === false ? 'none' : '';
     hint.style.display = S.ui.rollHint === false ? 'none' : '';
@@ -1072,9 +1157,22 @@ function openRoll(ch) {
   const updBars = () => bars.forEach(b => b.upd());
   wrap.addEventListener('scroll', updBars, { passive: true });
   if (window.ResizeObserver) { const ro = new ResizeObserver(updBars); ro.observe(wrap); ro.observe(grid); }
+  function onKey(e) {
+    if (/INPUT|SELECT|TEXTAREA/.test((e.target.tagName || ''))) return;
+    const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
+    if (m && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if (m && k === 'y') { e.preventDefault(); redo(); }
+    else if (m && k === 'a') { e.preventDefault(); selectAll(); }
+    else if (m && k === 'd') { e.preventDefault(); dup(); }
+    else if (k === 'delete' || k === 'backspace') { e.preventDefault(); del(); }
+    else if (k === 'arrowup') { e.preventDefault(); shift(e.shiftKey ? 12 : 1)(); }
+    else if (k === 'arrowdown') { e.preventDefault(); shift(e.shiftKey ? -12 : -1)(); }
+  }
+  updSel();
   const mid = h('div', { class: 'rmid' }, wrap, bars[1].bar);
   const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, ropts, mid, bars[0].bar);
-  sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: () => { stopAuto(); renderRack(); refreshClips(); }, actions: [bOpts] });
+  sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: () => { stopAuto(); document.removeEventListener('keydown', onKey); renderRack(); refreshClips(); }, actions: [bOpts] });
+  document.addEventListener('keydown', onKey);
   layout();
   requestAnimationFrame(() => { wrap.scrollTop = (HI - 76) * ROWH2; updBars(); });
 }

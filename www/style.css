@@ -359,3 +359,12 @@ button:disabled{box-shadow:none}
 .bpm input{width:70px;font-size:16px;letter-spacing:0}.bpm button{width:22px}
 .seg button{padding:0 6px 0 16px;font-size:10.5px}.seg button::before{left:5px}.bpm input{width:64px;font-size:15px}.filebtn{padding:0 8px}.cpu{min-width:36px}
 .tbtn{width:40px;min-width:40px}.bpm input{width:70px;font-size:14px;padding:0}.bpm button{width:18px}.cpu small{white-space:nowrap;font-size:9px}
+
+/* piano roll: selección, snap y acciones */
+.rn.sel{outline:2px solid #fff;outline-offset:-1px;filter:brightness(1.25);z-index:2}
+.rband{position:absolute;display:none;border:1px dashed #fff;background:#ffffff26;pointer-events:none;z-index:5}
+.rbar2{padding-top:0;gap:5px}
+.rbar2 .rchip{min-width:36px;padding:0 8px}
+.rbar2 button:disabled{opacity:.35}
+.rsnap{height:34px;background:#12161a;color:#ffa534;border:1px solid #0a0c0e;border-radius:6px;padding:0 6px;font-size:12px;font-weight:600}
+.rbar2{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.rbar2::-webkit-scrollbar{display:none}.rbar2>*{flex:none}

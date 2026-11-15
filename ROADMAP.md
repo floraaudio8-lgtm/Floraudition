@@ -14,7 +14,20 @@ Para retomar en una sesión nueva de Claude: escribir **"Seguir"** y apuntar a e
 - Botón FILE (junto al CPU): guardar proyecto como .FEP (selector de guardado de Android vía puente nativo).
 - Envolventes en ms (0–1000): SF2 suma sobre la del soundfont (0 = original); 3x Osc parte de su valor por defecto.
 
-## Pendiente (solo cuando el usuario lo pida)
+## Piano roll: funciones de FL Studio (pedido: "todas las de FL Studio de PC", por tandas)
+Hecho (tanda 1): herramienta Seleccionar (rectángulo, mover en grupo), Snap (1/16 … compás), Duplicar, Transponer ±1/±12,
+Seleccionar todo, Borrar selección, Deshacer/Rehacer, atajos de teclado (Ctrl+Z/Y/A/D, Supr, flechas).
+Pendiente, en este orden sugerido:
+- [ ] Velocity por nota + carril de velocity abajo (hoy las notas no guardan `v`; hay que usarlo en `trigger`).
+- [ ] Copiar/Pegar entre patterns, Cortar.
+- [ ] Cuantizar (Q), cuantizar a % , Humanizar, Aleatorizar.
+- [ ] Herramientas: Cortar (navaja), Silenciar nota, Pintar (arrastrar con lápiz), Zoom, Reproducir (preview al arrastrar).
+- [ ] Escalas y resaltado de escala (Scale highlight), Acordes (chord stamp), Arpegiador, Strum, Limpiar notas solapadas.
+- [ ] Carriles de control: panning de nota, filtro (cutoff/res), pitch fino.
+- [ ] Loop/selección de reproducción, reproducir desde el cursor, ghost notes de otros canales, nombres de nota en las notas.
+- [ ] Rango C0–B10 (numeración C5=60 → 0..131).
+
+## Pendiente general (solo cuando el usuario lo pida)
 - [ ] Cargar proyecto .FEP (por ahora FILE solo guarda).
 - [ ] Piano roll de C0 a B10 (numeración C5=60 → 0..131; MIDI llega a 127, definir cómo sonar arriba).
 - [ ] Plugin nativo pequeño (recomendado: WASM en AudioWorklet); falta elegir qué efecto/sintetizador.
