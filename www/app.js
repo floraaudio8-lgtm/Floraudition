@@ -867,6 +867,25 @@ function openRoll(ch) {
   let COLW = clamp(S.ui.rx || 42, 16, 140), ROWH2 = clamp(S.ui.ry || 26, 14, 60);
   let tool = 'pencil', slide = false, len = 1, snap = 1;
   const sel = new Set();                                              // notas seleccionadas
+  /* escala: S.ui.scale = { root: 0..11 (C=0), type: 'off'|'maj'|'min', snap: bool } */
+  const SCALES = { maj: [0, 2, 4, 5, 7, 9, 11], min: [0, 2, 3, 5, 7, 8, 10] };
+  const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const sc = () => S.ui.scale || (S.ui.scale = { root: 0, type: 'off', snap: false });
+  const scaleOn = () => sc().type !== 'off';
+  const inScale = (p) => !scaleOn() || SCALES[sc().type].includes((((p - sc().root) % 12) + 12) % 12);
+  function snapP(p) {                                                  // nota más cercana dentro de la escala
+    if (!sc().snap || !scaleOn() || inScale(p)) return p;
+    for (let d = 1; d < 12; d++) {
+      if (p - d >= LO && inScale(p - d)) return p - d;
+      if (p + d <= HI && inScale(p + d)) return p + d;
+    }
+    return p;
+  }
+  function stepP(p, d) {                                               // mover ±d (con snap: al siguiente grado)
+    let q = p + d;
+    if (Math.abs(d) === 1 && sc().snap && scaleOn()) while (q >= LO && q <= HI && !inScale(q)) q += d;
+    return q;
+  }
   const undoS = [], redoS = [];
   const snapArr = () => JSON.stringify(arr());
   const snapLen = (s0, sEnd) => Math.max(snap, (Math.floor(sEnd / snap) + 1) * snap - s0);
@@ -911,9 +930,21 @@ function openRoll(ch) {
       const bar = s % 16 === 0;
       ruler.append(h('span', { class: 'rl' + (bar ? ' b' : ''), style: `left:${s * COLW + 4}px` }, bar ? String(s / 16 + 1) : String((s % 16) / 4 + 1)));
     }
-    stripes.innerHTML = '';
-    for (let p = HI; p >= LO; p--) if (isBlack(p)) stripes.append(h('div', { style: `top:${(HI - p) * ROWH2}px;height:${ROWH2}px` }));
+    paintRows();
     draw();
+  }
+  function paintRows() {
+    stripes.innerHTML = '';
+    const on = scaleOn();
+    for (let p = HI; p >= LO; p--) {
+      const cls = on ? (inScale(p) ? ((p - sc().root) % 12 === 0 ? 'in root' : 'in') : 'out') : (isBlack(p) ? 'out0' : '');
+      if (cls) stripes.append(h('div', { class: cls, style: `top:${(HI - p) * ROWH2}px;height:${ROWH2}px` }));
+    }
+    keys.querySelectorAll('.rkey').forEach(k => {
+      const p = +k.dataset.p;
+      k.classList.toggle('outsc', on && !inScale(p));
+      k.classList.toggle('rootsc', on && inScale(p) && (((p - sc().root) % 12) + 12) % 12 === 0);
+    });
   }
   // el pattern crece solo: siempre queda un compás libre después de la última nota
   function fit() {
@@ -955,6 +986,7 @@ function openRoll(ch) {
     } else if (op.type === 'resize') { op.moved = true; setLen(op.n, snapLen(op.n.s, c.s)); }
     else if (op.type === 'move') {
       let ds = Math.round((c.s - op.s0) / snap) * snap, dp = c.p - op.p0;
+      dp = snapP(op.orig[0].p + dp) - op.orig[0].p;
       for (const o of op.orig) {
         ds = clamp(ds, -o.s, MAXSTEPS - o.l - o.s); dp = clamp(dp, LO - o.p, HI - o.p);
       }
@@ -1003,7 +1035,7 @@ function openRoll(ch) {
         op = { type: 'band', x0: e.clientX - r.left, y0: e.clientY - r.top, x1: 0, y1: 0 };
       }
     } else if (n) op = { type: c.x >= (n.s + n.l) * COLW - HANDLE ? 'resize' : 'tap', n };
-    else op = { type: 'new', s: c.s - c.s % snap, p: c.p, x0: e.clientX, note: null };
+    else op = { type: 'new', s: c.s - c.s % snap, p: snapP(c.p), x0: e.clientX, note: null };
     op.before = snapArr();
     if (op.type !== 'tap' && op.type !== 'band') startAuto();
   });
@@ -1090,8 +1122,9 @@ function openRoll(ch) {
   const act = (fn) => () => { if (!sel.size) return; pushUndo(); fn([...sel]); fit(); save(); updSel(); };
   function selectAll() { sel.clear(); arr().forEach(n => sel.add(n)); draw(); updSel(); }
   const shift = (d) => act((ns) => {
-    if (ns.some(n => n.p + d < LO || n.p + d > HI)) return;
-    ns.forEach(n => { n.p += d; }); preview(ch, ns[0].p);
+    const tg = ns.map(n => stepP(n.p, d));
+    if (tg.some(p => p < LO || p > HI)) return;
+    ns.forEach((n, i) => { n.p = tg[i]; }); preview(ch, ns[0].p);
   });
   const dup = act((ns) => {
     const a = Math.min(...ns.map(n => n.s)), b = Math.max(...ns.map(n => n.s + n.l));
@@ -1103,6 +1136,28 @@ function openRoll(ch) {
   const snapSel = h('select', { class: 'rsnap', 'aria-label': 'Snap (cuadrícula)',
     onchange: (e) => { snap = +e.target.value; len = snap; } },
     [['1', 'Snap 1/16'], ['2', 'Snap 1/8'], ['4', 'Snap 1/4'], ['8', 'Snap 1/2'], ['16', 'Snap compás']].map(([v, t]) => h('option', { value: v }, t)));
+  const bScale = h('button', { class: 'rchip', 'aria-label': 'Escala', onclick: () => openScale() }, 'Escala');
+  const bScSnap = h('button', { class: 'rchip', 'aria-label': 'Scale snap', onclick: () => { sc().snap = !sc().snap; save(); updScale(); } }, 'Scale snap');
+  function updScale() {
+    const c = sc();
+    bScale.textContent = scaleOn() ? NOTE_NAMES[c.root] + (c.type === 'maj' ? ' mayor' : ' menor') : 'Escala';
+    bScale.classList.toggle('on', scaleOn());
+    bScSnap.classList.toggle('on', !!c.snap);
+    bScSnap.disabled = !scaleOn();
+  }
+  function openScale() {
+    const rootBtns = NOTE_NAMES.map((n, i) => h('button', { class: 'rchip' + (sc().root === i ? ' on' : ''), onclick: () => { sc().root = i; if (!scaleOn()) sc().type = 'maj'; refresh(); } }, n));
+    const typeBtns = [['off', 'Sin escala'], ['maj', 'Mayor'], ['min', 'Menor']].map(([v, t]) =>
+      h('button', { class: 'rchip' + (sc().type === v ? ' on' : ''), onclick: () => { sc().type = v; refresh(); } }, t));
+    const snapBtn = h('button', { class: 'rchip' + (sc().snap ? ' on' : ''), onclick: () => { sc().snap = !sc().snap; refresh(); } }, 'Scale snap: ' + (sc().snap ? 'sí' : 'no'));
+    const box = h('div', { class: 'scalebox' },
+      h('small', {}, 'Tonalidad'), h('div', { class: 'srow roots' }, rootBtns),
+      h('small', {}, 'Escala'), h('div', { class: 'srow' }, typeBtns),
+      h('small', {}, 'Las notas de la escala se ven más brillantes y las de afuera más oscuras. Scale snap hace que las notas que ponés o movés caigan dentro de la escala.'),
+      h('div', { class: 'srow' }, snapBtn));
+    const sh2 = sheet('Escala', box);
+    function refresh() { save(); paintRows(); updScale(); sh2.close(); openScale(); }
+  }
   const bUndo = h('button', { class: 'rchip', 'aria-label': 'Deshacer', onclick: undo }, '↶');
   const bRedo = h('button', { class: 'rchip', 'aria-label': 'Rehacer', onclick: redo }, '↷');
   const selBtns = [['Todo', selectAll, false], ['Dup', dup, true], ['+1', shift(1), true], ['−1', shift(-1), true],
@@ -1112,7 +1167,8 @@ function openRoll(ch) {
     bUndo.disabled = !undoS.length; bRedo.disabled = !redoS.length;
     selBtns.forEach(b => { b.disabled = !!b.dataset.needs && !sel.size; });
   }
-  const bar2 = h('div', { class: 'rbar rbar2' }, snapSel, bUndo, bRedo, selBtns);
+  updScale();
+  const bar2 = h('div', { class: 'rbar rbar2' }, bScale, bScSnap, snapSel, bUndo, bRedo, selBtns);
   const ropts = h('div', { class: 'ropts' }, bar, bar2, hint);
   function applyRoll() {
     ropts.style.display = S.ui.roll === false ? 'none' : '';

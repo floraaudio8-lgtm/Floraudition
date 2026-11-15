@@ -22,7 +22,8 @@ Pendiente, en este orden sugerido:
 - [ ] Copiar/Pegar entre patterns, Cortar.
 - [ ] Cuantizar (Q), cuantizar a % , Humanizar, Aleatorizar.
 - [ ] Herramientas: Cortar (navaja), Silenciar nota, Pintar (arrastrar con lápiz), Zoom, Reproducir (preview al arrastrar).
-- [ ] Escalas y resaltado de escala (Scale highlight), Acordes (chord stamp), Arpegiador, Strum, Limpiar notas solapadas.
+- [x] Escala mayor/menor con resaltado y Scale snap (hecho). Faltan más escalas.
+- [ ] Acordes (chord stamp), Arpegiador, Strum, Limpiar notas solapadas.
 - [ ] Carriles de control: panning de nota, filtro (cutoff/res), pitch fino.
 - [ ] Loop/selección de reproducción, reproducir desde el cursor, ghost notes de otros canales, nombres de nota en las notas.
 - [ ] Rango C0–B10 (numeración C5=60 → 0..131).
