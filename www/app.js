@@ -43,6 +43,13 @@ try {
   }
 } catch (e) { /* sin almacenamiento */ }
 S.channels.forEach((c, i) => { if (c.hue == null) c.hue = [200, 28, 135, 330, 52, 268, 8, 172][i % 8]; });
+S.channels.forEach(c => {
+  const p = c.params;
+  if (p.env === 2) return;
+  p.env = 2;
+  if (c.type === 'osc3') { p.a = clamp(Math.round((p.a || 0.005) * 1000), 5, 1000); p.d = clamp(Math.round((p.d || 0.25) * 1000), 250, 1000); p.s = clamp(Math.round((p.s == null ? 0.6 : p.s) * 1000), 0, 1000); p.r = clamp(Math.round((p.r || 0.25) * 1000), 250, 1000); }
+  else { p.a = 0; p.d = 0; p.s = 0; p.r = 0; }   // el SF2 vuelve a su envolvente original
+});
 let saveT;
 function save() {
   clearTimeout(saveT);
@@ -66,13 +73,13 @@ const PLUGINS = {
 const WAVES = ['sine', 'triangle', 'sawtooth', 'square'];
 function defParams(type) {
   if (type === 'osc3') return {
-    vol: 0.8, pan: 0, rev: 0, chor: 0, a: 0.005, d: 0.25, s: 0.6, r: 0.25,
+    vol: 0.8, pan: 0, rev: 0, chor: 0, env: 2, a: 5, d: 250, s: 600, r: 250,
     osc: [
       { wave: 'sawtooth', coarse: 0, fine: 0, vol: 0.7, pan: -0.3, mode: 'mix' },
       { wave: 'sawtooth', coarse: 0, fine: 7, vol: 0.6, pan: 0.3, mode: 'mix' },
       { wave: 'square', coarse: -12, fine: 0, vol: 0.4, pan: 0, mode: 'mix' }]
   };
-  return { vol: 0.8, pan: 0, rev: 0.12, chor: 0, preset: -1, presetName: '', sfName: '', sfDefault: true, pitch: 0, cut: 1, res: 0, a: 0, r: 0.1 };
+  return { vol: 0.8, pan: 0, rev: 0.12, chor: 0, preset: -1, presetName: '', sfName: '', sfDefault: true, pitch: 0, cut: 1, res: 0, env: 2, a: 0, d: 0, s: 0, r: 0 };
 }
 function addChannel(type) {
   const n = S.channels.filter(c => c.type === type).length + 1;
@@ -192,15 +199,16 @@ function trackVoice(src) { voices++; src.addEventListener('ended', () => { voice
 function play3x(ch, note, t, dur, vel) {
   const p = ch.params, out = chNodes(ch).in;
   const env = ctx.createGain(), g = env.gain;
-  const A = Math.max(0.002, p.a), tOn = t + A;
+  const eA = p.a / 1000, eD = p.d / 1000, eS = p.s / 1000, eR = p.r / 1000;
+  const A = Math.max(0.002, eA), tOn = t + A;
   g.setValueAtTime(0, t);
   g.linearRampToValueAtTime(vel, tOn);
-  g.setTargetAtTime(vel * p.s, tOn, p.d / 3 + 0.001);
+  g.setTargetAtTime(vel * eS, tOn, eD / 3 + 0.001);
   const tEnd = Math.max(t + dur, tOn + 0.002);
-  g.setTargetAtTime(0, tEnd, p.r / 3 + 0.001);
+  g.setTargetAtTime(0, tEnd, eR / 3 + 0.001);
   env.connect(out);
   const freq = (i, n) => 440 * Math.pow(2, (n - 69 + p.osc[i].coarse + p.osc[i].fine / 100) / 12);
-  const stopAt = tEnd + p.r * 2 + 0.1;
+  const stopAt = tEnd + eR * 2 + 0.1;
   const o0 = ctx.createOscillator();
   o0.type = p.osc[0].wave; o0.frequency.value = freq(0, note);
   const mk = (o, cfg) => {
@@ -273,9 +281,9 @@ function playSf2(ch, note, t, dur, vel) {
       const ls = (z.loopS - smp.start) / buf.sampleRate, le = (z.loopE - smp.start) / buf.sampleRate;
       if (le > ls && ls >= 0) { src.loop = true; src.loopStart = ls; src.loopEnd = Math.min(le, buf.duration); }
     }
-    const A = Math.max(0.002, tc(z.tcA) + p.a), H = tc(z.tcH), D = tc(z.tcD), R = Math.max(0.01, tc(z.tcR) + p.r);
+    const A = Math.max(0.002, tc(z.tcA) + p.a / 1000), H = tc(z.tcH), D = tc(z.tcD) + p.d / 1000, R = Math.max(0.01, tc(z.tcR) + p.r / 1000);
     const lvl = Math.pow(10, -clamp(z.att, 0, 1440) / 200) * vel * vel;
-    const sus = lvl * Math.pow(10, -clamp(z.sus, 0, 1000) / 200);
+    const sus = lvl * Math.pow(10, -clamp(z.sus + p.s, 0, 1440) / 200);
     const g = ctx.createGain(), tOn = t + A, tHold = tOn + H;
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(lvl, tOn);
@@ -691,6 +699,8 @@ function seg(labels, idx, onPick, cls = '') {
   return g;
 }
 const fmtS = (v) => (v < 1 ? Math.round(v * 1000) + ' ms' : v.toFixed(2) + ' s');
+const fmtMs = (v) => Math.round(v) + ' ms';
+const fmtSf = (v) => (v < 1 ? 'SF2' : '+' + Math.round(v) + ' ms');   // 0 = valor del soundfont
 const pct = (v) => Math.round(v * 100) + '%';
 const panF = (v) => (Math.abs(v) < 0.02 ? 'C' : (v < 0 ? 'L' : 'R') + Math.round(Math.abs(v) * 100));
 function commonKnobs(ch) {
@@ -750,10 +760,10 @@ function build3x(ch) {
   });
   root.append(h('div', { class: 'box' }, h('h4', {}, 'ENVOLVENTE'),
     h('div', { class: 'krow' },
-      knob('Attack', { min: 0.002, max: 3, curve: 2.5, value: p.a, def: 0.005, fmt: fmtS, onChange: v => { p.a = v; save(); } }),
-      knob('Decay', { min: 0.01, max: 3, curve: 2.5, value: p.d, def: 0.25, fmt: fmtS, onChange: v => { p.d = v; save(); } }),
-      knob('Sustain', { min: 0, max: 1, value: p.s, def: 0.6, fmt: pct, onChange: v => { p.s = v; save(); } }),
-      knob('Release', { min: 0.01, max: 4, curve: 2.5, value: p.r, def: 0.25, fmt: fmtS, onChange: v => { p.r = v; save(); } }))));
+      knob('Attack', { min: 5, max: 1000, step: 1, curve: 2, value: p.a, def: 5, fmt: fmtMs, onChange: v => { p.a = v; save(); } }),
+      knob('Decay', { min: 250, max: 1000, step: 1, value: p.d, def: 250, fmt: fmtMs, onChange: v => { p.d = v; save(); } }),
+      knob('Sustain', { min: 0, max: 1000, step: 1, value: p.s, def: 600, fmt: v => String(Math.round(v)), onChange: v => { p.s = v; save(); } }),
+      knob('Release', { min: 250, max: 1000, step: 1, value: p.r, def: 250, fmt: fmtMs, onChange: v => { p.r = v; save(); } }))));
   root.append(h('div', { class: 'box' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
   root.append(keyboard(ch));
   return root;
@@ -817,8 +827,10 @@ function buildSf2(ch) {
       knob('Pitch', { min: -12, max: 12, step: 1, value: p.pitch, def: 0, fmt: v => (v > 0 ? '+' : '') + v + ' st', onChange: v => { p.pitch = v; save(); } }),
       knob('Cutoff', { min: 0, max: 1, value: p.cut, def: 1, fmt: v => { const f = Math.round(20 * Math.pow(1000, v)); return f >= 1000 ? (f / 1000).toFixed(1) + ' kHz' : f + ' Hz'; }, onChange: v => { p.cut = v; ap(); } }),
       knob('Reson.', { min: 0, max: 1, value: p.res, def: 0, fmt: pct, onChange: v => { p.res = v; ap(); } }),
-      knob('Attack', { min: 0, max: 3, curve: 2.5, value: p.a, def: 0, fmt: fmtS, onChange: v => { p.a = v; save(); } }),
-      knob('Release', { min: 0, max: 4, curve: 2.5, value: p.r, def: 0.1, fmt: fmtS, onChange: v => { p.r = v; save(); } }))));
+      knob('Attack', { min: 0, max: 1000, step: 1, curve: 2, value: p.a, def: 0, fmt: fmtSf, onChange: v => { p.a = v; save(); } }),
+      knob('Decay', { min: 0, max: 1000, step: 1, curve: 2, value: p.d, def: 0, fmt: fmtSf, onChange: v => { p.d = v; save(); } }),
+      knob('Sustain', { min: 0, max: 1000, step: 1, value: p.s, def: 0, fmt: v => v < 1 ? 'SF2' : '-' + (v / 10).toFixed(1) + ' dB', onChange: v => { p.s = v; save(); } }),
+      knob('Release', { min: 0, max: 1000, step: 1, curve: 2, value: p.r, def: 0, fmt: fmtSf, onChange: v => { p.r = v; save(); } }))));
   root.append(h('div', { class: 'box' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
   root.append(keyboard(ch));
   function showLoaded() {
