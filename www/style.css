@@ -241,3 +241,100 @@ details details{margin-left:14px}
 .rarea{grid-area:2/2;position:relative;touch-action:none;cursor:crosshair;background-color:#161b21;background-repeat:repeat-x,repeat-x,repeat-x,repeat-y}
 .rstripes,.rnotes{position:absolute;inset:0;pointer-events:none}
 .rstripes div{position:absolute;left:0;right:0;background:#00000045}
+
+/* =====================================================================
+   Tema estilo FL Studio: grises azulados, relieve, pantalla LCD naranja
+   ===================================================================== */
+:root{
+  --bg:#272d33;--p1:#3a4149;--p2:#2e353c;--p3:#47505a;--line:#1a1e23;--hi:#5d6873;
+  --tx:#e1e7ec;--mu:#9aa6b1;--ac:#ff9c2a;--ac2:#7bd34a;--red:#ff5a4d;
+}
+body{background:var(--bg)}
+button{background:linear-gradient(#5b646e,#434b54);border:1px solid #1d2227;border-top-color:#707b86;border-radius:5px;
+  box-shadow:inset 0 1px 0 #ffffff26,0 1px 0 #0007;text-shadow:0 1px 0 #0006}
+button:active{filter:none;background:linear-gradient(#363d45,#46505a);box-shadow:inset 0 2px 5px #000a}
+button:disabled{box-shadow:none}
+
+/* barra superior */
+#top{background:linear-gradient(#626b75,#444b53);border-bottom:1px solid #121519;box-shadow:0 2px 8px #000a;gap:6px}
+.tbtn{border-radius:6px;font-size:16px}
+.tbtn.play{color:#8fe65f;background:linear-gradient(#5d666f,#434b53);border-color:#1d2227}
+.tbtn.play.on{background:linear-gradient(#2a4420,#1f3418);border-color:#4f8f35;color:#a6ff6b;box-shadow:inset 0 0 12px #7bd34a66}
+.seg{border:1px solid #14181c;background:#14181c;border-radius:6px;box-shadow:0 1px 0 #ffffff1c}
+.seg button{background:linear-gradient(#4d555e,#3a4149);color:#c9d1d8;border:0;border-radius:0;font-size:11px;padding:0 9px 0 20px;position:relative;box-shadow:inset 0 1px 0 #ffffff1c}
+.seg button::before{content:'';position:absolute;left:7px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:#252b30;box-shadow:inset 0 1px 2px #000}
+.seg button.on{background:linear-gradient(#444c55,#363d45);color:#fff}
+.seg button.on::before{background:#8fe65f;box-shadow:0 0 6px #7bd34a,inset 0 0 2px #dfffc9}
+.bpm{background:#12161a;border:1px solid #0a0c0e;border-radius:6px;box-shadow:inset 0 2px 6px #000c,0 1px 0 #ffffff22;overflow:hidden}
+.bpm input{background:transparent;color:#ffa534;font:700 19px "Courier New",ui-monospace,Menlo,monospace;letter-spacing:.5px;width:86px;text-shadow:0 0 7px #ff9c2a88;border:0}
+.bpm button{background:transparent;border:0;box-shadow:none;color:#ff9c2a;text-shadow:none;min-height:36px}
+.cpubar{background:#101316;border:1px solid #090b0d;box-shadow:inset 0 1px 3px #000}
+.cpu small{color:#c0c9d1}
+#patSel{background:#12161a;color:#ffa534;border:1px solid #0a0c0e;box-shadow:inset 0 2px 5px #000c,0 1px 0 #ffffff22;font-weight:600;border-radius:6px}
+#patNew{background:linear-gradient(#5d666f,#434b53);border-color:#1d2227}
+#topToggle{background:linear-gradient(#59626c,#434a52);color:#c9d1d8}
+
+/* playlist */
+#playlist{background:#2c3238}
+.corner,.tlabel,.ruler{background:linear-gradient(#4b535c,#394048);color:#d3dae0}
+.ruler{border-left:1px solid #2b3137;border-bottom:1px solid #14181c;color:#aeb8c2}
+.ruler.b4{color:#fff;border-left-color:#6b7782}
+.tlabel{border-right:1px solid #14181c;border-bottom:1px solid #20262b;color:#e1e7ec;font-weight:600;box-shadow:inset 4px 0 0 #6b7782}
+.cell{border-left:1px solid #343b42;border-bottom:1px solid #21272d}
+.cell.b4{border-left-color:#4b545d}
+.cell.alt{background:#0000001c}
+.playhead{background:#f2f7ff;box-shadow:0 0 8px #fff8;width:2px}
+#hint{background:#14181cdd;color:#aeb8c2;border:1px solid #0a0c0e}
+.clip{border-radius:3px;background:hsl(var(--h),36%,52%);border:1px solid hsl(var(--h),38%,26%);box-shadow:inset 0 1px 0 #ffffff40,0 1px 3px #0008}
+.clip .cn{top:0;left:0;right:0;height:15px;line-height:15px;padding:0 5px;background:hsl(var(--h),40%,34%);color:#fff;font-size:11px;text-shadow:0 1px 0 #0007}
+.clip .cp{top:19px}
+.clip .cp i{background:hsl(var(--h),75%,90%);opacity:.95}
+
+/* panel lateral (navegador) */
+#rail{background:linear-gradient(90deg,#3a4149,#313840);border-right:1px solid #14181c}
+#rail button{background:transparent;border-color:transparent;box-shadow:none;color:#aab4be;text-shadow:none}
+#rail button.on{background:linear-gradient(#2a3036,#343b43);color:#ffa534;border-color:#14181c;box-shadow:inset 0 2px 5px #000a}
+.panel{background:#2e353c}
+.phead,.pfoot,.rackbar{background:linear-gradient(#4b535c,#394048);border-color:#14181c}
+.addbtn{background:linear-gradient(#ffb04a,#ec8a12);color:#1c1204;border:1px solid #8a4f08;text-shadow:0 1px 0 #ffd79a;box-shadow:inset 0 1px 0 #ffe0ad}
+
+/* Channel Rack */
+.chcard{background:#343b43;border:1px solid #14181c;border-radius:6px;box-shadow:inset 0 1px 0 #ffffff14}
+.chname{background:linear-gradient(hsl(var(--chh),30%,56%),hsl(var(--chh),32%,40%));color:#fff;text-shadow:0 1px 0 #0009;border:1px solid hsl(var(--chh),30%,22%);border-left-width:1px}
+.chname small{color:#ffffffb0}
+.chcard.sf2 .chname,.chcard.osc3 .chname{border-left:1px solid hsl(var(--chh),30%,22%)}
+.led{background:#1f2a1b;border:1px solid #0c110a;box-shadow:inset 0 1px 3px #000}
+.led.on{background:radial-gradient(#d8ffb8,#7bd34a 60%,#4a8a28);border-color:#2f5a19;box-shadow:0 0 8px #7bd34aaa}
+.stp{border-radius:3px;background:linear-gradient(#737d88,#555e68);border:1px solid #1b2025;border-top-color:#8e99a4;box-shadow:inset 0 1px 0 #ffffff26}
+.stp.g{background:linear-gradient(#8a7a76,#6a5c58);border-color:#1b2025;border-top-color:#a39290}
+.stp.act{background:linear-gradient(#ff9a52,#e4501f);border-color:#6e2307;border-top-color:#ffc08a;box-shadow:inset 0 1px 0 #fff7,0 0 8px #ff6a2d99}
+.stp.cur{outline:2px solid #fff}
+
+/* ventanas de plugin y piano roll */
+.sheet{background:#2e353c;border-color:#14181c}
+.shead{background:linear-gradient(#59626c,#3f464e);border-bottom:1px solid #14181c}
+.box{background:#363d45;border:1px solid #1a1e23;box-shadow:inset 0 1px 0 #ffffff10}
+.kn{background:radial-gradient(circle at 35% 28%,#707b86,#2b323a 70%);border:2px solid #1b2025;box-shadow:0 2px 4px #000a}
+.kn i{background:#ffa534;box-shadow:0 0 4px #ff9c2a}
+.rwrap{background:#3b434b}
+.rbar,.rhint{background:linear-gradient(#4b535c,#3b424a);border-color:#14181c}
+.rhint{background:#2b3138;color:#aeb8c2}
+.rtool{background:linear-gradient(#5b646e,#434b54)}
+.rtool.on{background:linear-gradient(#ffb04a,#ec8a12);color:#1c1204;border-color:#8a4f08}
+.rcorner{background:linear-gradient(#4b535c,#394048);border-right:1px solid #14181c;border-bottom:1px solid #14181c}
+.rrul2{background-color:#434b54;background-image:none;border-bottom:1px solid #14181c}
+.rrul2 .rl{color:#b4bfc9}
+.rrul2 .rl.b{color:#fff}
+.rarea{background-color:#3d454d}
+.rstripes div{background:#00000052}
+.rkey{background:linear-gradient(90deg,#c8ced4,#f6f8fa 60%,#e7ebef);border-bottom:1px solid #8f99a3;color:#4a525b;font-weight:600}
+.rkey.blk{background:linear-gradient(90deg,#0f1215,#3b4249 85%,#555d66);border-bottom:1px solid #000;color:#aab4be}
+.rn{background:linear-gradient(hsl(var(--h),52%,60%),hsl(var(--h),52%,46%));border:1px solid hsl(var(--h),50%,24%);color:#fff;text-shadow:0 1px 0 #0008;box-shadow:inset 0 1px 0 #ffffff55}
+.rn::after{background:#ffffff59}
+.rn.sl{background:linear-gradient(#c48aff,#9a52e6);border-color:#4a1f80;color:#fff}
+
+/* mixer */
+.strip{background:linear-gradient(#3e464f,#30373e);border-color:#14181c}
+.strip.master{background:linear-gradient(#4a4128,#352f1c);border-color:#7a6528}
+.fader,.meter{background:#0e1114;border-color:#06080a}
+.fader i{background:linear-gradient(#8d99a5,#4f5964);border-color:#b6c1cb}

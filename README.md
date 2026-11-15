@@ -36,3 +36,6 @@ Por línea de comandos: `./gradlew assembleDebug` → `app/build/outputs/apk/deb
 - Para cambiar el SoundFont por defecto: reemplazá `www/gm.sf2.js` por `window.GM_SF2_B64="<base64 del .sf2>";`. Asegurate de tener derechos para redistribuir el SoundFont si el repositorio es público.
 
 > El identificador interno de la app (`com.mobiledaw.studio`) y la clave de guardado se mantienen para que las actualizaciones se instalen encima de la versión anterior y no se pierdan los proyectos.
+
+## Aspecto
+Tema inspirado en FL Studio: grises azulados con relieve, tempo en pantalla LCD naranja, color propio por canal (botón y notas) y clips con cabecera en la playlist.

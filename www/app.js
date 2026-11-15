@@ -42,6 +42,7 @@ try {
     if (o && o.patterns && o.playlist && o.patterns[o.cur] && Array.isArray(o.channels)) { S = Object.assign(defaultState(), o); S.ui = Object.assign(defaultState().ui, o.ui || {}); }
   }
 } catch (e) { /* sin almacenamiento */ }
+S.channels.forEach((c, i) => { if (c.hue == null) c.hue = [200, 28, 135, 330, 52, 268, 8, 172][i % 8]; });
 let saveT;
 function save() {
   clearTimeout(saveT);
@@ -55,6 +56,8 @@ function patBars(pat) {
   for (const a of Object.values(pat.notes)) for (const n of a) m = Math.max(m, n.s + n.l);
   return clamp(Math.ceil(m / STEPS), 1, MAXBARS);
 }
+
+const HUES = [200, 28, 135, 330, 52, 268, 8, 172];   // color de cada canal
 
 const PLUGINS = {
   sf2: { label: 'SF2 Player', cls: 'sf2', desc: 'Instrumentos desde archivos .sf2 (SoundFont)' },
@@ -73,7 +76,7 @@ function defParams(type) {
 }
 function addChannel(type) {
   const n = S.channels.filter(c => c.type === type).length + 1;
-  const ch = { id: S.nextCh++, type, name: PLUGINS[type].label + ' ' + n, mute: false, defPitch: 60, params: defParams(type) };
+  const ch = { id: S.nextCh++, type, name: PLUGINS[type].label + ' ' + n, mute: false, defPitch: 60, hue: HUES[S.channels.length % HUES.length], params: defParams(type) };
   S.channels.push(ch); save(); renderRack();
   if (type === 'sf2') useDefaultSf(ch).catch(() => {});
   return ch;
@@ -408,7 +411,7 @@ $('#topToggle').onclick = () => { S.ui.top = S.ui.top === false; applyTop(); sav
 const bpmEl = $('#bpm');
 function setBpm(v) {
   S.bpm = clamp(Math.round((parseFloat(v) || 140) * 10) / 10, 40, 300);
-  bpmEl.value = S.bpm; save();
+  bpmEl.value = S.bpm.toFixed(3); save();
 }
 bpmEl.addEventListener('change', () => setBpm(bpmEl.value));
 $('#bpmDn').onclick = () => setBpm(S.bpm - 1);
@@ -552,7 +555,7 @@ function buildPlaylist() {
   for (let b = 0; b < BARS; b++) grid.append(h('div', { class: 'ruler' + (b % 4 === 0 ? ' b4' : '') }, String(b + 1)));
   for (let t = 0; t < TRACKS; t++) {
     grid.append(h('div', { class: 'tlabel' }, 'Pista ' + (t + 1)));
-    for (let b = 0; b < BARS; b++) grid.append(h('div', { class: 'cell' + (b % 4 === 0 ? ' b4' : ''), 'data-t': t, 'data-b': b }));
+    for (let b = 0; b < BARS; b++) grid.append(h('div', { class: 'cell' + (b % 4 === 0 ? ' b4' : '') + (b % 2 ? ' alt' : ''), 'data-t': t, 'data-b': b }));
   }
   grid.append(h('div', { class: 'playhead', id: 'playhead' }));
   grid.addEventListener('click', (e) => {
@@ -856,7 +859,7 @@ function openRoll(ch) {
   let nsteps = Math.max(2, patBars(pat) + 1) * STEPS;               // el contenido + un compás libre a la derecha
 
   /* --- estructura: esquina, regla, teclas y área de notas (sin celdas: las líneas son fondo) --- */
-  const grid = h('div', { class: 'rgrid' });
+  const grid = h('div', { class: 'rgrid', style: '--h:' + (ch.hue || 200) });
   const ruler = h('div', { class: 'rrul2' });
   const keys = h('div', { class: 'rkeys' });
   for (let p = HI; p >= LO; p--) keys.append(h('div', { class: 'rkey' + (isBlack(p) ? ' blk' : ''), 'data-p': p }, p % 12 === 0 ? noteName(p) : ''));
@@ -864,7 +867,7 @@ function openRoll(ch) {
   const notesEl = h('div', { class: 'rnotes' });
   const area = h('div', { class: 'rarea' }, stripes, notesEl);
   grid.append(h('div', { class: 'rcorner' }), ruler, keys, area);
-  const V = 'linear-gradient(to right,#5a6573 1px,transparent 1px),linear-gradient(to right,#39424d 1px,transparent 1px),linear-gradient(to right,#1a2026 1px,transparent 1px)';
+  const V = 'linear-gradient(to right,#12161a 1px,transparent 1px),linear-gradient(to right,#232a30 1px,transparent 1px),linear-gradient(to right,#2f373e 1px,transparent 1px)';
 
   function draw() {
     notesEl.innerHTML = '';
@@ -879,7 +882,7 @@ function openRoll(ch) {
     const w = nsteps * COLW, ht = NROWS * ROWH2;
     grid.style.setProperty('--rh', ROWH2 + 'px');
     area.style.width = w + 'px'; area.style.height = ht + 'px';
-    area.style.backgroundImage = V + ',linear-gradient(to bottom,#1a2026 1px,transparent 1px)';
+    area.style.backgroundImage = V + ',linear-gradient(to bottom,#2a3137 1px,transparent 1px)';
     area.style.backgroundSize = `${16 * COLW}px 100%,${4 * COLW}px 100%,${COLW}px 100%,100% ${ROWH2}px`;
     ruler.style.width = w + 'px';
     ruler.style.backgroundImage = V;
@@ -1041,7 +1044,7 @@ $('#rbPrev').onclick = () => { rackBar--; renderRack(); };
 $('#rbNext').onclick = () => { rackBar++; renderRack(); };
 function chCard(ch) {
   const pat = S.patterns[S.cur];
-  const card = h('div', { class: 'chcard ' + PLUGINS[ch.type].cls });
+  const card = h('div', { class: 'chcard ' + PLUGINS[ch.type].cls, style: '--chh:' + (ch.hue || 200) });
   card.append(h('div', { class: 'chhead' },
     h('button', { class: 'led' + (ch.mute ? '' : ' on'), 'aria-label': 'Silenciar',
       onclick: (e) => { ch.mute = !ch.mute; e.currentTarget.classList.toggle('on', !ch.mute); applyChannel(ch); save(); } }),
