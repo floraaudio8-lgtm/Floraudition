@@ -1036,10 +1036,47 @@ function openRoll(ch) {
   }
   applyRoll();
   const bOpts = optsButton(() => S.ui.roll !== false, () => { S.ui.roll = S.ui.roll === false; applyRoll(); }, 'Mostrar u ocultar herramientas');
-  const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, ropts, wrap);
+  /* barras para moverse por el pattern: arriba y abajo (tiempo) y a la derecha (notas) */
+  const mkBar = (vert) => {
+    const thumb = h('div', { class: 'sthumb' }), bar = h('div', { class: 'sbar ' + (vert ? 'v' : 'hz') }, thumb);
+    const dim = () => vert
+      ? { view: wrap.clientHeight, all: wrap.scrollHeight, pos: wrap.scrollTop, len: bar.clientHeight }
+      : { view: wrap.clientWidth, all: wrap.scrollWidth, pos: wrap.scrollLeft, len: bar.clientWidth };
+    const upd = () => {
+      const d = dim(), tl = Math.max(36, d.len * d.view / Math.max(1, d.all));
+      const room = Math.max(0, d.len - tl), maxS = Math.max(1, d.all - d.view);
+      thumb.style[vert ? 'height' : 'width'] = tl + 'px';
+      thumb.style[vert ? 'top' : 'left'] = (room * d.pos / maxS) + 'px';
+      bar.classList.toggle('off', d.all <= d.view + 1);
+    };
+    const setPos = (px) => {
+      const d = dim(), tl = Math.max(36, d.len * d.view / Math.max(1, d.all)), room = Math.max(1, d.len - tl);
+      const v = clamp(px, 0, room) / room * (d.all - d.view);
+      if (vert) wrap.scrollTop = v; else wrap.scrollLeft = v;
+    };
+    let off = 0;
+    bar.addEventListener('pointerdown', (e) => {
+      bar.setPointerCapture(e.pointerId);
+      const r = bar.getBoundingClientRect(), t = thumb.getBoundingClientRect();
+      const p = vert ? e.clientY - r.top : e.clientX - r.left, ts = vert ? t.top - r.top : t.left - r.left, tl = vert ? t.height : t.width;
+      off = (p >= ts && p <= ts + tl) ? p - ts : tl / 2;     // tocar fuera del control salta hasta ahí
+      setPos(p - off);
+    });
+    bar.addEventListener('pointermove', (e) => {
+      if (!bar.hasPointerCapture(e.pointerId)) return;
+      const r = bar.getBoundingClientRect(); setPos((vert ? e.clientY - r.top : e.clientX - r.left) - off);
+    });
+    return { bar, upd };
+  };
+  const bars = [mkBar(false), mkBar(false), mkBar(true)];
+  const updBars = () => bars.forEach(b => b.upd());
+  wrap.addEventListener('scroll', updBars, { passive: true });
+  if (window.ResizeObserver) { const ro = new ResizeObserver(updBars); ro.observe(wrap); ro.observe(grid); }
+  const mid = h('div', { class: 'rmid' }, wrap, bars[2].bar);
+  const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, ropts, bars[0].bar, mid, bars[1].bar);
   sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: () => { stopAuto(); renderRack(); refreshClips(); }, actions: [bOpts] });
   layout();
-  requestAnimationFrame(() => { wrap.scrollTop = (HI - 76) * ROWH2; });
+  requestAnimationFrame(() => { wrap.scrollTop = (HI - 76) * ROWH2; updBars(); });
 }
 
 const ICON_ROLL = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="7" width="7" height="3"/><rect x="11" y="13" width="7" height="3"/></svg>';

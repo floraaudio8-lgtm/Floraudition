@@ -338,3 +338,14 @@ button:disabled{box-shadow:none}
 .strip.master{background:linear-gradient(#4a4128,#352f1c);border-color:#7a6528}
 .fader,.meter{background:#0e1114;border-color:#06080a}
 .fader i{background:linear-gradient(#8d99a5,#4f5964);border-color:#b6c1cb}
+
+/* barras de desplazamiento del piano roll */
+.rmid{display:flex;flex:1;min-height:0}
+.rmid .rwrap{flex:1;min-width:0}
+.sbar{position:relative;flex:none;background:#1b2025;touch-action:none;user-select:none}
+.sbar.hz{height:22px;border-top:1px solid #0a0c0e;border-bottom:1px solid #0a0c0e}
+.sbar.v{width:22px;border-left:1px solid #0a0c0e}
+.sthumb{position:absolute;border-radius:6px;background:linear-gradient(#7b8692,#56606a);border:1px solid #0d1013;box-shadow:inset 0 1px 0 #ffffff40}
+.sbar.hz .sthumb{top:2px;bottom:2px}
+.sbar.v .sthumb{left:2px;right:2px}
+.sbar.off .sthumb{opacity:.35}
