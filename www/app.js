@@ -904,7 +904,7 @@ function openRoll(ch) {
   const band = h('div', { class: 'rband' });
   const area = h('div', { class: 'rarea' }, stripes, notesEl, band);
   grid.append(h('div', { class: 'rcorner' }), ruler, keys, area);
-  const V = 'linear-gradient(to right,#12161a 1px,transparent 1px),linear-gradient(to right,#232a30 1px,transparent 1px),linear-gradient(to right,#2f373e 1px,transparent 1px)';
+  const V = 'linear-gradient(to right,#5a6573 1px,transparent 1px),linear-gradient(to right,#39424d 1px,transparent 1px),linear-gradient(to right,#1a2026 1px,transparent 1px)';
 
   function draw() {
     notesEl.innerHTML = '';
@@ -919,7 +919,7 @@ function openRoll(ch) {
     const w = nsteps * COLW, ht = NROWS * ROWH2;
     grid.style.setProperty('--rh', ROWH2 + 'px');
     area.style.width = w + 'px'; area.style.height = ht + 'px';
-    area.style.backgroundImage = V + ',linear-gradient(to bottom,#2a3137 1px,transparent 1px)';
+    area.style.backgroundImage = V + ',linear-gradient(to bottom,#1a2026 1px,transparent 1px)';
     area.style.backgroundSize = `${16 * COLW}px 100%,${4 * COLW}px 100%,${COLW}px 100%,100% ${ROWH2}px`;
     ruler.style.width = w + 'px';
     ruler.style.backgroundImage = V;
