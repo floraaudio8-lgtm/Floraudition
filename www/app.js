@@ -48,6 +48,14 @@ function save() {
   saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }, 400);
 }
 
+const MAXBARS = 128;                       // tope práctico de compases por pattern
+// Largo de un pattern en compases: hasta su última nota, redondeado hacia arriba (mínimo 1), como en FL Studio
+function patBars(pat) {
+  let m = 0;
+  for (const a of Object.values(pat.notes)) for (const n of a) m = Math.max(m, n.s + n.l);
+  return clamp(Math.ceil(m / STEPS), 1, MAXBARS);
+}
+
 const PLUGINS = {
   sf2: { label: 'SF2 Player', cls: 'sf2', desc: 'Instrumentos desde archivos .sf2 (SoundFont)' },
   osc3: { label: '3x Osc', cls: 'osc3', desc: 'Sintetizador de 3 osciladores con FM y envolvente' }
@@ -310,8 +318,11 @@ let schedMs = 0;
 const stepDur = () => 60 / S.bpm / 4;
 function lastBar() {
   let m = 0;
-  for (const row of S.playlist) row.forEach((v, b) => { if (v && S.patterns[v]) m = Math.max(m, b + 1); });
-  return Math.max(1, m);
+  for (const row of S.playlist) for (let b = 0; b < BARS; b++) {
+    const pid = row[b];
+    if (pid && S.patterns[pid]) m = Math.max(m, b + patBars(S.patterns[pid]));
+  }
+  return clamp(m, 1, BARS);
 }
 // Agrupa notas en "cadenas": una nota normal + las slides que empiezan mientras suena (o justo al terminar)
 function chainsFor(arr) {
@@ -327,19 +338,24 @@ function chainsFor(arr) {
   }
   return chains;
 }
+// bar = compás del pattern (modo PAT) o de la playlist (modo SONG); step = paso dentro del compás
 function scheduleStep(step, bar, t) {
-  const pids = [];
-  if (S.mode === 'pat') pids.push(S.cur);
-  else for (const row of S.playlist) { const pid = row[bar]; if (pid && S.patterns[pid]) pids.push(pid); }
+  const items = [];
+  if (S.mode === 'pat') items.push({ pat: S.patterns[S.cur], off: bar * STEPS + step });
+  else for (const row of S.playlist) {
+    for (let b0 = Math.min(bar, BARS - 1); b0 >= 0; b0--) {        // clips que cubren este compás
+      const pid = row[b0], pat = pid && S.patterns[pid];
+      if (pat && b0 + patBars(pat) > bar) items.push({ pat, off: (bar - b0) * STEPS + step });
+    }
+  }
   const sd = stepDur();
-  for (const pid of pids) {
-    const pat = S.patterns[pid];
+  for (const { pat, off } of items) {
     for (const ch of S.channels) {
       if (ch.mute) continue;
       const arr = pat.notes[ch.id];
       if (!arr || !arr.length) continue;
       for (const c of chainsFor(arr)) {
-        if (c.head.s !== step) continue;
+        if (c.head.s !== off) continue;
         const hnd = trigger(ch, c.head.p, t, (c.end - c.head.s) * sd * 0.97, 0.8);
         if (hnd) for (const m of c.slides) hnd.glide(m.p, t + (m.s - c.head.s) * sd, Math.min(0.1, sd * 0.9));
       }
@@ -355,7 +371,7 @@ function tick() {
     if (++sched.step >= STEPS) {
       sched.step = 0; sched.bar++;
       if (S.mode === 'song' && sched.bar >= lastBar()) sched.bar = 0;
-      if (S.mode === 'pat') sched.bar = 0;
+      if (S.mode === 'pat' && sched.bar >= patBars(S.patterns[S.cur])) sched.bar = 0;
     }
   }
   schedMs = performance.now() - t0;
@@ -414,11 +430,11 @@ function renderPatSel() {
   for (const [id, p] of Object.entries(S.patterns)) sel.append(h('option', { value: id }, p.name));
   sel.value = String(S.cur);
 }
-$('#patSel').onchange = (e) => { S.cur = +e.target.value; renderRack(); paintMode(); save(); };
+$('#patSel').onchange = (e) => { S.cur = +e.target.value; rackBar = 0; renderRack(); paintMode(); save(); };
 $('#patNew').onclick = () => {
   const id = S.nextPat++;
   S.patterns[id] = { name: 'Pattern ' + id, notes: {} };
-  S.cur = id; renderPatSel(); renderRack(); paintMode(); save();
+  S.cur = id; rackBar = 0; renderPatSel(); renderRack(); paintMode(); save();
 };
 $('#patRename').onclick = async () => {
   const name = await dialog({ title: 'Renombrar pattern', value: S.patterns[S.cur].name, input: true });
@@ -526,7 +542,7 @@ function plTemplate() {
   const g = $('#pgrid'); if (!g) return;
   g.style.gridTemplateColumns = `${LABW}px repeat(${BARS},${CELLW}px)`;
   g.style.gridTemplateRows = `${RULH}px repeat(${TRACKS},${ROWH}px)`;
-  paintPlayhead();
+  layoutClips(); paintPlayhead();
 }
 function buildPlaylist() {
   const root = $('#playlist'); root.innerHTML = '';
@@ -541,21 +557,48 @@ function buildPlaylist() {
   grid.append(h('div', { class: 'playhead', id: 'playhead' }));
   grid.addEventListener('click', (e) => {
     const c = e.target.closest('.cell'); if (!c) return;
-    const t = +c.dataset.t, b = +c.dataset.b;
-    S.playlist[t][b] = S.playlist[t][b] ? 0 : S.cur;
-    paintCell(c); save();
+    const t = +c.dataset.t, b = +c.dataset.b, row = S.playlist[t];
+    let hit = -1;                                                   // ¿un clip cubre este compás?
+    for (let b0 = b; b0 >= 0; b0--) {
+      const pid = row[b0];
+      if (pid && S.patterns[pid] && b0 + patBars(S.patterns[pid]) > b) { hit = b0; break; }
+    }
+    if (hit >= 0) row[hit] = 0; else row[b] = S.cur;
+    refreshClips(); save();
   });
   root.append(grid);
   refreshClips();
 }
-function paintCell(c) {
-  const pid = S.playlist[+c.dataset.t][+c.dataset.b];
-  const pat = pid && S.patterns[pid];
-  c.classList.toggle('on', !!pat);
-  c.textContent = pat ? pat.name : '';
-  if (pat) c.style.setProperty('--h', (pid * 67) % 360);
+// Resumen de un pattern para dibujar su vista previa: todas las notas de todos los canales
+function patSummary(pid) {
+  const pat = S.patterns[pid]; if (!pat) return null;
+  const notes = []; let lo = 127, hi = 0;
+  for (const a of Object.values(pat.notes)) for (const n of a) { notes.push(n); lo = Math.min(lo, n.p); hi = Math.max(hi, n.p); }
+  return { bars: patBars(pat), notes, lo, hi };
 }
-function refreshClips() { $$('.cell').forEach(paintCell); }
+// Cada pattern colocado ocupa tantos compases como contiene (sin límite) y muestra sus notas
+function refreshClips() {
+  const g = $('#pgrid'); if (!g) return;
+  $$('.clip', g).forEach(e => e.remove());
+  for (let t = 0; t < TRACKS; t++) for (let b = 0; b < BARS; b++) {
+    const pid = S.playlist[t][b], sm = pid && patSummary(pid);
+    if (!sm) continue;
+    const total = sm.bars * STEPS, range = Math.max(sm.hi - sm.lo, 11) + 1;
+    const prev = h('div', { class: 'cp' });
+    for (const n of sm.notes) prev.append(h('i', {
+      style: `left:${n.s / total * 100}%;width:${n.l / total * 100}%;top:${(sm.hi - n.p) / range * 100}%;height:${100 / range}%` }));
+    g.append(h('div', { class: 'clip', 'data-t': t, 'data-b': b, 'data-bars': sm.bars, style: `--h:${(pid * 67) % 360}` },
+      h('span', { class: 'cn' }, S.patterns[pid].name), prev));
+  }
+  layoutClips();
+}
+function layoutClips() {
+  $$('.clip').forEach(el => {
+    const t = +el.dataset.t, b = +el.dataset.b, n = +el.dataset.bars;
+    el.style.left = (LABW + b * CELLW + 1) + 'px'; el.style.top = (RULH + t * ROWH + 1) + 'px';
+    el.style.width = (Math.min(n, BARS - b) * CELLW - 2) + 'px'; el.style.height = (ROWH - 2) + 'px';
+  });
+}
 const uiPos = { step: -1, bar: 0 };
 function paintPlayhead() {
   const ph = $('#playhead'); if (!ph) return;
@@ -566,7 +609,7 @@ function paintPlayhead() {
     if (x > r.scrollLeft + r.clientWidth - 50 || x < r.scrollLeft + LABW) r.scrollLeft = Math.max(0, x - LABW - 20);
   }
   $$('.stp.cur').forEach(e => e.classList.remove('cur'));
-  if (uiPos.step >= 0) $$('.stp[data-s="' + uiPos.step + '"]').forEach(e => e.classList.add('cur'));
+  if (uiPos.step >= 0 && S.mode === 'pat' && uiPos.bar === rackBar) $$('.stp[data-s="' + uiPos.step + '"]').forEach(e => e.classList.add('cur'));
 }
 
 const ICON_OPTS = '<svg viewBox="0 0 24 24"><path d="M3 6h9M18 6h3M3 12h3M12 12h9M3 18h12M20 18h1" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="15" cy="6" r="2.4"/><circle cx="9" cy="12" r="2.4"/><circle cx="17.5" cy="18" r="2.4"/></svg>';
@@ -804,94 +847,129 @@ function openPlugin(ch) {
 const ICON_PENCIL = '<svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
 const ICON_ERASER = '<svg viewBox="0 0 24 24"><path d="M15.1 3.5a2 2 0 0 1 2.8 0l3.6 3.6a2 2 0 0 1 0 2.8L12 19.4H20v2H8.2l-4.6-4.6a2 2 0 0 1 0-2.8L15.1 3.5zM6 15.2l3.2 3.2 5.2-5.2-3.2-3.2L6 15.2z"/></svg>';
 function openRoll(ch) {
-  const LO = 36, HI = 95, KEYW = 56, RULH = 24, NROWS = HI - LO + 1, HANDLE = 18;
+  const LO = 36, HI = 95, KEYW = 56, RULH = 24, NROWS = HI - LO + 1, HANDLE = 18, MAXSTEPS = MAXBARS * STEPS;
   let COLW = clamp(S.ui.rx || 42, 16, 140), ROWH2 = clamp(S.ui.ry || 26, 14, 60);
   let tool = 'pencil', slide = false, len = 1;
   const pat = S.patterns[S.cur];
   const arr = () => pat.notes[ch.id] || (pat.notes[ch.id] = []);
+  const isBlack = (p) => [1, 3, 6, 8, 10].includes(p % 12);
+  let nsteps = Math.max(2, patBars(pat) + 1) * STEPS;               // el contenido + un compás libre a la derecha
 
-  /* --- rejilla: esquina + regla de compases + teclas + celdas --- */
-  const grid = h('div', { class: 'rgrid',
-    style: `grid-template-columns:${KEYW}px repeat(${STEPS},${COLW}px);grid-template-rows:${RULH}px repeat(${NROWS},${ROWH2}px)` });
-  grid.append(h('div', { class: 'rcorner' }));
-  for (let s = 0; s < STEPS; s++) grid.append(h('div', { class: 'rrul' + (s % 4 === 0 ? ' b' : '') }, s % 4 === 0 ? String(s / 4 + 1) : ''));
-  for (let p = HI; p >= LO; p--) {
-    const blk = [1, 3, 6, 8, 10].includes(p % 12);
-    grid.append(h('div', { class: 'rkey' + (blk ? ' blk' : ''), 'data-p': p }, p % 12 === 0 ? noteName(p) : ''));
-    for (let s = 0; s < STEPS; s++) grid.append(h('div', { class: 'rc' + (blk ? ' blk' : '') + (s % 4 === 0 ? ' q' : '') + (s % 16 === 0 ? ' q0' : '') }));
-  }
-  const layer = h('div', { class: 'rlayer',
-    style: `left:${KEYW}px;top:${RULH}px;width:${STEPS * COLW}px;height:${NROWS * ROWH2}px` });
-  grid.append(layer);
+  /* --- estructura: esquina, regla, teclas y área de notas (sin celdas: las líneas son fondo) --- */
+  const grid = h('div', { class: 'rgrid' });
+  const ruler = h('div', { class: 'rrul2' });
+  const keys = h('div', { class: 'rkeys' });
+  for (let p = HI; p >= LO; p--) keys.append(h('div', { class: 'rkey' + (isBlack(p) ? ' blk' : ''), 'data-p': p }, p % 12 === 0 ? noteName(p) : ''));
+  const stripes = h('div', { class: 'rstripes' });
+  const notesEl = h('div', { class: 'rnotes' });
+  const area = h('div', { class: 'rarea' }, stripes, notesEl);
+  grid.append(h('div', { class: 'rcorner' }), ruler, keys, area);
+  const V = 'linear-gradient(to right,#5a6573 1px,transparent 1px),linear-gradient(to right,#39424d 1px,transparent 1px),linear-gradient(to right,#1a2026 1px,transparent 1px)';
 
-  function applyZoom() {
-    grid.style.gridTemplateColumns = `${KEYW}px repeat(${STEPS},${COLW}px)`;
-    grid.style.gridTemplateRows = `${RULH}px repeat(${NROWS},${ROWH2}px)`;
-    layer.style.width = STEPS * COLW + 'px'; layer.style.height = NROWS * ROWH2 + 'px';
-    draw();
-  }
   function draw() {
-    layer.innerHTML = '';
+    notesEl.innerHTML = '';
     for (const n of arr()) {
       if (n.p < LO || n.p > HI) continue;
-      layer.append(h('div', { class: 'rn' + (n.sl ? ' sl' : ''),
+      notesEl.append(h('div', { class: 'rn' + (n.sl ? ' sl' : ''),
         style: `left:${n.s * COLW}px;top:${(HI - n.p) * ROWH2}px;width:${n.l * COLW - 1}px;height:${ROWH2 - 1}px` },
         (n.sl ? '↗ ' : '') + noteName(n.p)));
     }
   }
+  function layout() {
+    const w = nsteps * COLW, ht = NROWS * ROWH2;
+    grid.style.setProperty('--rh', ROWH2 + 'px');
+    area.style.width = w + 'px'; area.style.height = ht + 'px';
+    area.style.backgroundImage = V + ',linear-gradient(to bottom,#1a2026 1px,transparent 1px)';
+    area.style.backgroundSize = `${16 * COLW}px 100%,${4 * COLW}px 100%,${COLW}px 100%,100% ${ROWH2}px`;
+    ruler.style.width = w + 'px';
+    ruler.style.backgroundImage = V;
+    ruler.style.backgroundSize = `${16 * COLW}px 100%,${4 * COLW}px 100%,${COLW}px 100%`;
+    keys.style.height = ht + 'px';
+    ruler.innerHTML = '';
+    for (let s = 0; s < nsteps; s += 4) {
+      const bar = s % 16 === 0;
+      ruler.append(h('span', { class: 'rl' + (bar ? ' b' : ''), style: `left:${s * COLW + 4}px` }, bar ? String(s / 16 + 1) : String((s % 16) / 4 + 1)));
+    }
+    stripes.innerHTML = '';
+    for (let p = HI; p >= LO; p--) if (isBlack(p)) stripes.append(h('div', { style: `top:${(HI - p) * ROWH2}px;height:${ROWH2}px` }));
+    draw();
+  }
+  // el pattern crece solo: siempre queda un compás libre después de la última nota
+  function fit() {
+    const want = Math.min(MAXBARS + 1, Math.max(2, patBars(pat) + 1)) * STEPS;
+    if (want > nsteps) { nsteps = want; layout(); } else draw();
+  }
 
-  /* --- coordenadas -> celda (s = paso, p = altura) --- */
-  function cellAt(e, clampIt) {
-    const r = layer.getBoundingClientRect();
+  /* --- coordenadas -> celda (s = paso, p = altura); sin tope a la derecha al arrastrar --- */
+  function cellAt(e, free) {
+    const r = area.getBoundingClientRect();
     let x = e.clientX - r.left, y = e.clientY - r.top;
-    if (!clampIt && (x < 0 || y < 0 || x >= STEPS * COLW || y >= NROWS * ROWH2)) return null;
-    x = clamp(x, 0, STEPS * COLW - 1); y = clamp(y, 0, NROWS * ROWH2 - 1);
-    return { s: Math.floor(x / COLW), p: HI - Math.floor(y / ROWH2), x };
+    if (!free && (x < 0 || y < 0 || x >= nsteps * COLW || y >= NROWS * ROWH2)) return null;
+    x = Math.max(0, x); y = clamp(y, 0, NROWS * ROWH2 - 1);
+    return { s: Math.min(MAXSTEPS - 1, Math.floor(x / COLW)), p: HI - Math.floor(y / ROWH2), x };
   }
   const noteAt = (s, p) => arr().find(n => n.p === p && s >= n.s && s < n.s + n.l);
-  function setLen(n, l) { n.l = clamp(l, 1, STEPS - n.s); len = n.l; draw(); }
+  function setLen(n, l) { n.l = clamp(l, 1, MAXSTEPS - n.s); len = n.l; fit(); }
   function place(s, p) {
-    const n = { s, p, l: Math.min(len, STEPS - s) };
+    const n = { s, p, l: Math.min(len, MAXSTEPS - s) };
     if (slide) n.sl = true;
-    arr().push(n); preview(ch, p); draw();
+    arr().push(n); preview(ch, p); fit();
     return n;
   }
   function eraseAt(c) {
     const a = arr(), keep = a.filter(n => !(n.p === c.p && c.s >= n.s && c.s < n.s + n.l));
-    if (keep.length !== a.length) { pat.notes[ch.id] = keep; draw(); }
+    if (keep.length !== a.length) { pat.notes[ch.id] = keep; fit(); }
   }
 
-  /* --- gestos: lápiz / borrar; dos dedos = desplazar --- */
+  /* --- gestos: lápiz / borrar; dos dedos = desplazar y pellizcar (touchNav) --- */
   const wrap = h('div', { class: 'rwrap' }, grid);
   const ptrs = new Map();
-  let op = null;
-  grid.addEventListener('contextmenu', (e) => e.preventDefault());
-  grid.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('.rkey,.rrul,.rcorner')) return;
-    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (ptrs.size >= 2) { op = null; return; }                       // segundo dedo: pellizco / desplazar (lo maneja touchNav)
-    const c = cellAt(e); if (!c) return;
-    try { grid.setPointerCapture(e.pointerId); } catch (_) {}
-    if (tool === 'erase' || (e.pointerType === 'mouse' && e.button === 2)) { op = { type: 'erase' }; eraseAt(c); return; }
-    const n = noteAt(c.s, c.p);
-    if (n) op = { type: c.x >= (n.s + n.l) * COLW - HANDLE ? 'resize' : 'tap', n };
-    else op = { type: 'new', s: c.s, p: c.p, x0: e.clientX, note: null };
-  });
-  grid.addEventListener('pointermove', (e) => {
-    if (!ptrs.has(e.pointerId)) return;
-    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (ptrs.size >= 2) return;
+  let op = null, lastE = null, auto = 0;
+  function dragUpdate(e) {
     if (!op) return;
     const c = cellAt(e, true);
-    if (op.type === 'erase') { eraseAt(c); return; }
     if (op.type === 'new') {
       if (!op.note && Math.abs(e.clientX - op.x0) > 6) op.note = place(op.s, op.p);
       if (op.note) setLen(op.note, c.s - op.s + 1);
     } else if (op.type === 'resize') { op.moved = true; setLen(op.n, c.s - op.n.s + 1); }
+  }
+  // al arrastrar cerca del borde, la vista avanza sola para poder seguir alargando la nota
+  function stopAuto() { clearInterval(auto); auto = 0; }
+  function startAuto() {
+    stopAuto();
+    auto = setInterval(() => {
+      if (!op || !lastE) return stopAuto();
+      const r = wrap.getBoundingClientRect();
+      if (lastE.clientX > r.right - 48) { wrap.scrollLeft += 14; dragUpdate(lastE); }
+      else if (lastE.clientX < r.left + KEYW + 24 && wrap.scrollLeft > 0) { wrap.scrollLeft -= 14; dragUpdate(lastE); }
+    }, 30);
+  }
+  grid.addEventListener('contextmenu', (e) => e.preventDefault());
+  grid.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('.rkey,.rrul2,.rcorner')) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size >= 2) { op = null; stopAuto(); return; }          // segundo dedo: pellizco / desplazar (lo maneja touchNav)
+    const c = cellAt(e); if (!c) return;
+    try { grid.setPointerCapture(e.pointerId); } catch (_) {}
+    lastE = { clientX: e.clientX, clientY: e.clientY };
+    if (tool === 'erase' || (e.pointerType === 'mouse' && e.button === 2)) { op = { type: 'erase' }; eraseAt(c); return; }
+    const n = noteAt(c.s, c.p);
+    if (n) op = { type: c.x >= (n.s + n.l) * COLW - HANDLE ? 'resize' : 'tap', n };
+    else op = { type: 'new', s: c.s, p: c.p, x0: e.clientX, note: null };
+    if (op.type !== 'tap') startAuto();
+  });
+  grid.addEventListener('pointermove', (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size >= 2 || !op) return;
+    lastE = { clientX: e.clientX, clientY: e.clientY };
+    if (op.type === 'erase') { eraseAt(cellAt(e, true)); return; }
+    dragUpdate(e);
   });
   const end = (e) => {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.delete(e.pointerId);
+    stopAuto();
     if (op && e.type === 'pointerup') {
       if (op.type === 'new' && !op.note) place(op.s, op.p);
       else if (op.type === 'tap' || (op.type === 'resize' && !op.moved)) {
@@ -900,14 +978,14 @@ function openRoll(ch) {
       }
       save();
     }
-    if (!ptrs.size) op = null; else if (ptrs.size === 1) op = null;
+    op = null;
   };
   grid.addEventListener('click', (e) => { const k = e.target.closest('.rkey'); if (k) preview(ch, +k.dataset.p); });
   touchNav(wrap, {
     getZ: () => ({ x: COLW, y: ROWH2 }),
-    setZ: (x, y) => { COLW = x; ROWH2 = y; applyZoom(); },
+    setZ: (x, y) => { COLW = x; ROWH2 = y; layout(); },
     minX: 16, maxX: 140, minY: 14, maxY: 60, fixedLeft: KEYW, fixedTop: RULH,
-    dragStart: (e) => !e.target.closest('.rc'),
+    dragStart: (e) => !e.target.closest('.rarea'),
     onEnd: () => { S.ui.rx = Math.round(COLW); S.ui.ry = Math.round(ROWH2); save(); }
   });
   grid.addEventListener('pointerup', end);
@@ -922,7 +1000,7 @@ function openRoll(ch) {
       ? 'Lápiz: tocá para poner una nota; arrastrá hacia los lados para darle largo, o arrastrá el borde derecho de una nota para cambiarle el tamaño.'
       : 'Borrar: tocá o arrastrá sobre las notas para eliminarlas.')
       + (slide ? ' Slide activo: las notas nuevas se deslizan desde la nota que suena (tocá una nota para convertirla).' : '')
-      + ' Dos dedos: desplazar y pellizcar para hacer zoom (horizontal = ancho, vertical = alto).';
+      + ' El pattern crece solo: no tiene límite de largo. Dos dedos: desplazar y pellizcar para hacer zoom.';
   };
   const bPencil = h('button', { class: 'rtool on', 'aria-label': 'Lápiz', html: ICON_PENCIL });
   const bErase = h('button', { class: 'rtool', 'aria-label': 'Borrar', html: ICON_ERASER });
@@ -932,7 +1010,7 @@ function openRoll(ch) {
   const bSlide = h('button', { class: 'rchip', onclick: () => { slide = !slide; bSlide.classList.toggle('on', slide); setHint(); } }, '↗ SLIDE');
   const bar = h('div', { class: 'rbar' }, bPencil, bErase, bSlide, bHelp,
     h('button', { style: 'margin-left:auto', onclick: async () => {
-      if (await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pat.notes[ch.id] = []; draw(); save(); }
+      if (await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pat.notes[ch.id] = []; fit(); save(); }
     } }, 'Limpiar'));
   setHint();
   const ropts = h('div', { class: 'ropts' }, bar, hint);
@@ -944,13 +1022,23 @@ function openRoll(ch) {
   applyRoll();
   const bOpts = optsButton(() => S.ui.roll !== false, () => { S.ui.roll = S.ui.roll === false; applyRoll(); }, 'Mostrar u ocultar herramientas');
   const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, ropts, wrap);
-  sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: renderRack, actions: [bOpts] });
-  draw();
+  sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: () => { stopAuto(); renderRack(); refreshClips(); }, actions: [bOpts] });
+  layout();
   requestAnimationFrame(() => { wrap.scrollTop = (HI - 76) * ROWH2; });
 }
 
 const ICON_ROLL = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="7" width="7" height="3"/><rect x="11" y="13" width="7" height="3"/></svg>';
 /* =============== Channel Rack =============== */
+let rackBar = 0;                                // compás del pattern que muestran los 16 pasos del rack
+function updateRackBar() {
+  const n = patBars(S.patterns[S.cur]), top = Math.min(n, MAXBARS - 1);
+  rackBar = clamp(rackBar, 0, top);
+  $('#rbLbl').textContent = 'Compás ' + (rackBar + 1) + ' de ' + n + (rackBar >= n ? ' (nuevo)' : '');
+  $('#rbPrev').disabled = rackBar <= 0;
+  $('#rbNext').disabled = rackBar >= top;
+}
+$('#rbPrev').onclick = () => { rackBar--; renderRack(); };
+$('#rbNext').onclick = () => { rackBar++; renderRack(); };
 function chCard(ch) {
   const pat = S.patterns[S.cur];
   const card = h('div', { class: 'chcard ' + PLUGINS[ch.type].cls });
@@ -965,14 +1053,15 @@ function chCard(ch) {
   const steps = h('div', { class: 'steps' });
   const notes = () => pat.notes[ch.id] || (pat.notes[ch.id] = []);
   for (let s = 0; s < STEPS; s++) {
-    const on = notes().some(n => n.s === s);
+    const abs = rackBar * STEPS + s;
+    const on = notes().some(n => n.s === abs);
     steps.append(h('button', {
       class: 'stp' + (on ? ' act' : '') + (Math.floor(s / 4) % 2 ? ' g' : ''), 'data-s': s, 'aria-label': 'Paso ' + (s + 1),
       onclick: (e) => {
         const a = notes(), b = e.currentTarget;
-        if (a.some(n => n.s === s)) { pat.notes[ch.id] = a.filter(n => n.s !== s); b.classList.remove('act'); }
-        else { a.push({ s, p: ch.defPitch, l: 1 }); b.classList.add('act'); preview(ch, ch.defPitch); }
-        save();
+        if (a.some(n => n.s === abs)) { pat.notes[ch.id] = a.filter(n => n.s !== abs); b.classList.remove('act'); }
+        else { a.push({ s: abs, p: ch.defPitch, l: 1 }); b.classList.add('act'); preview(ch, ch.defPitch); }
+        save(); updateRackBar(); refreshClips();
       }
     }));
   }
@@ -981,6 +1070,7 @@ function chCard(ch) {
 }
 function renderRack() {
   const box = $('#rackList'); if (!box) return;
+  updateRackBar();
   box.innerHTML = '';
   if (!S.channels.length) box.append(h('div', { class: 'empty' }, 'El Channel Rack está vacío.', h('br'), 'Tocá “Agregar plugin” para empezar.'));
   S.channels.forEach(ch => box.append(chCard(ch)));

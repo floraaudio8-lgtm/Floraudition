@@ -220,3 +220,24 @@ details details{margin-left:14px}
 .rhint{display:flex;gap:8px;align-items:flex-start}
 .rhint span{flex:1}
 .hx{flex:none;min-height:28px;min-width:28px;width:28px;padding:0;font-size:13px;line-height:1;background:transparent;border-color:transparent;color:var(--mu)}
+
+/* patterns de largo libre: clips con vista previa, selector de compás y piano roll sin celdas */
+.clip{position:absolute;z-index:2;pointer-events:none;overflow:hidden;border-radius:5px;
+  background:hsl(var(--h),50%,30%);border:1px solid hsl(var(--h),70%,58%)}
+.clip .cn{position:absolute;left:5px;top:2px;right:4px;font-size:11px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clip .cp{position:absolute;left:3px;right:3px;top:18px;bottom:4px}
+.clip .cp i{position:absolute;min-width:1px;min-height:1px;background:hsl(var(--h),95%,82%);border-radius:1px}
+.rackbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:var(--p1);border-bottom:1px solid var(--line);flex:none}
+.rackbar span{font-size:13px;color:var(--tx)}
+.rackbar button{min-width:44px;min-height:34px;padding:0;font-size:18px}
+.rackbar button:disabled{opacity:.35}
+.rgrid{grid-template-columns:56px auto;grid-template-rows:24px auto}
+.rcorner{grid-area:1/1}
+.rrul2{grid-area:1/2;position:sticky;top:0;z-index:5;height:24px;background-color:#1d2228;border-bottom:1px solid var(--line);background-repeat:repeat-x}
+.rrul2 .rl{position:absolute;top:5px;font-size:11px;color:#6f7c8b}
+.rrul2 .rl.b{color:var(--tx);font-weight:600}
+.rkeys{grid-area:2/1;position:sticky;left:0;z-index:3}
+.rkeys .rkey{position:static;height:var(--rh);box-sizing:border-box}
+.rarea{grid-area:2/2;position:relative;touch-action:none;cursor:crosshair;background-color:#161b21;background-repeat:repeat-x,repeat-x,repeat-x,repeat-y}
+.rstripes,.rnotes{position:absolute;inset:0;pointer-events:none}
+.rstripes div{position:absolute;left:0;right:0;background:#00000045}
