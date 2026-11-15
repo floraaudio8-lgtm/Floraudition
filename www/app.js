@@ -1068,12 +1068,12 @@ function openRoll(ch) {
     });
     return { bar, upd };
   };
-  const bars = [mkBar(false), mkBar(false), mkBar(true)];
+  const bars = [mkBar(false), mkBar(true)];
   const updBars = () => bars.forEach(b => b.upd());
   wrap.addEventListener('scroll', updBars, { passive: true });
   if (window.ResizeObserver) { const ro = new ResizeObserver(updBars); ro.observe(wrap); ro.observe(grid); }
-  const mid = h('div', { class: 'rmid' }, wrap, bars[2].bar);
-  const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, ropts, bars[0].bar, mid, bars[1].bar);
+  const mid = h('div', { class: 'rmid' }, wrap, bars[1].bar);
+  const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, ropts, mid, bars[0].bar);
   sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: () => { stopAuto(); renderRack(); refreshClips(); }, actions: [bOpts] });
   layout();
   requestAnimationFrame(() => { wrap.scrollTop = (HI - 76) * ROWH2; updBars(); });
