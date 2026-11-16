@@ -459,3 +459,14 @@ button:disabled{box-shadow:none}
 .smenu button+button{border-top:1px solid #1b2025}
 .sedit{width:100%;height:80px;background:#12161b;border-radius:6px;margin:8px 0}
 .shint{display:block;color:#8a95a3;font-size:11px;margin:4px 0 8px}
+.spscroll{flex:1;overflow:auto;padding:6px}
+.sph{font-size:12px;font-weight:700;color:#ffa534;margin:6px 2px 6px;letter-spacing:.04em;text-transform:uppercase}
+.sph small{display:block;text-transform:none;font-weight:400;color:#8a95a3;letter-spacing:0;font-size:10px}
+#autoList{margin-bottom:10px}
+.sitem.auto .sgrip{color:#6fb1ff}
+.clip.autoclip{background:linear-gradient(#3c63a8,#2a4a85);border-color:#16264a}
+.clip.autoclip .cn{background:#203a6d}
+.aedit{height:150px;touch-action:none}
+.alr{display:flex;align-items:center;gap:6px}.alen{font-size:12px;min-width:84px;text-align:center}
+#btnSamples.pulse{animation:pls .9s infinite alternate}
+@keyframes pls{from{background:#2d3640}to{background:#3b82f6;color:#fff}}

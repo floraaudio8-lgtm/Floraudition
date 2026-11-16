@@ -48,7 +48,12 @@
 
     <aside id="samples" aria-label="Samples">
       <div class="sphead"><b>Samples</b><button class="ibtn" id="smpClose" aria-label="Cerrar">›</button></div>
-      <div id="smpList" class="splist"></div>
+      <div class="spscroll">
+        <div class="sph">Samples</div>
+        <div id="smpList"></div>
+        <div class="sph">Automatizaciones <small>mantené presionado un parámetro para crear una</small></div>
+        <div id="autoList"></div>
+      </div>
       <div class="spfoot"><button id="smpAdd" class="addbtn">＋ Cargar sample</button><input id="smpFile" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a" multiple hidden></div>
     </aside>
 

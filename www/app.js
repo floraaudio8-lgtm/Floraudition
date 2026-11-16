@@ -37,7 +37,7 @@ const defaultState = () => ({
   patterns: { 1: { name: 'Pattern 1', notes: {} } },
   channels: [],
   playlist: Array.from({ length: TRACKS }, () => Array(BARS).fill(0)),
-  samples: [], clips: [], nextSmp: 1, mixer: mixDefault()
+  samples: [], clips: [], nextSmp: 1, autos: [], nextAuto: 1, mixer: mixDefault()
 });
 let S = defaultState();
 const SF = new Map();            // chId -> soundfont cargado (no se guarda)
@@ -358,6 +358,7 @@ function lastBar() {
     const pid = row[b];
     if (pid && S.patterns[pid]) m = Math.max(m, b + patBars(S.patterns[pid]));
   }
+  for (const c of S.clips || []) m = Math.max(m, c.b + Math.ceil(clipBars(c) - 1e-6));
   return clamp(m, 1, BARS);
 }
 // Agrupa notas en "cadenas": una nota normal + las slides que empiezan mientras suena (o justo al terminar)
@@ -384,7 +385,7 @@ function scheduleStep(step, bar, t) {
       if (pat && b0 + patBars(pat) > bar) items.push({ pat, off: (bar - b0) * STEPS + step });
     }
   }
-  if (S.mode === 'song' && step === 0) for (const c of S.clips) if (c.b === bar) { const sm = S.samples.find(s => s.id === c.sid); if (sm) playSm(sm, t); }
+  if (S.mode === 'song' && step === 0) for (const c of S.clips) if (c.b === bar && c.sid != null) { const sm = S.samples.find(s => s.id === c.sid); if (sm) playSm(sm, t); }
   const sd = stepDur();
   for (const { pat, off } of items) {
     for (const ch of S.channels) {
@@ -664,6 +665,13 @@ function refreshClips() {
       h('span', { class: 'cn' }, S.patterns[pid].name), prev));
   }
   for (const c of S.clips) {
+    if (c.aid != null) {
+      const a = S.autos.find(x => x.id === c.aid); if (!a) continue;
+      const cv = h('canvas', { class: 'cw', width: 240, height: 40 }), x = cv.getContext('2d');
+      x.strokeStyle = '#e8f1ff'; x.lineWidth = 2; x.beginPath(); a.pts.forEach(([px, py], i) => { const X = px * 240, Y = 38 - py * 36; i ? x.lineTo(X, Y) : x.moveTo(X, Y); }); x.stroke();
+      g.append(h('div', { class: 'clip aclip autoclip', 'data-t': c.t, 'data-b': c.b, 'data-bars': a.len }, h('span', { class: 'cn' }, '∿ ' + a.label), cv));
+      continue;
+    }
     const sm = S.samples.find(s => s.id === c.sid); if (!sm) continue;
     const cv = h('canvas', { class: 'cw', width: 240, height: 40 });
     const e = SMP.get(c.sid);
@@ -730,6 +738,43 @@ function dialog({ title, text, value = '', input = false, ok = 'Aceptar', cancel
 }
 
 /* =============== knobs y controles =============== */
+/* ---- automatización: cada parámetro se registra con un id estable; mantener presionado crea su automatización ---- */
+let kctx = null;
+const KREG = new Map(), warmed = new Set();
+function withK(base, name, fn) { const prev = kctx; kctx = { base, name, seen: {} }; try { return fn(); } finally { kctx = prev; } }
+function holdAuto(el, getInfo) {
+  let tm = 0, x0 = 0, y0 = 0; const cancel = () => clearTimeout(tm);
+  el.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; clearTimeout(tm); tm = setTimeout(() => { if (navigator.vibrate) navigator.vibrate(25); createAuto(getInfo()); }, 650); });
+  el.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - x0) > 6 || Math.abs(e.clientY - y0) > 6) cancel(); });
+  el.addEventListener('pointerup', cancel); el.addEventListener('pointercancel', cancel);
+}
+function createAuto(info) {
+  let a = S.autos.find(x => x.pid === info.pid), isNew = !a;
+  if (!a) { const u = info.u(); a = { id: S.nextAuto++, pid: info.pid, label: info.label, len: 4, pts: [[0, u], [1, u]] }; S.autos.push(a); save(); renderAutos(); }
+  flash((isNew ? 'Automatización creada: ' : 'Ya existe: ') + info.label + ' (panel ♪ › Automatizaciones)');
+  const b = $('#btnSamples'); if (b) { b.classList.add('pulse'); setTimeout(() => b.classList.remove('pulse'), 5000); }
+}
+const interp = (pts, x) => { if (x <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return x1 === x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (x1 - x0); } return pts[pts.length - 1][1]; };
+function warmParam(pid) {                                // arma (sin mostrar) la interfaz que contiene el parámetro, para poder automatizarlo
+  if (warmed.has(pid)) return; warmed.add(pid);
+  try {
+    const m = pid.match(/^ch(\d+):/), f = pid.match(/^fx:(\d+):(\d+):/);
+    if (m) { const ch = S.channels.find(c => c.id === +m[1]); if (ch) withK('ch' + ch.id, ch.name, () => (ch.type === 'osc3' ? build3x(ch) : ch.type === 'violin' ? buildViolin(ch) : buildSf2(ch))); }
+    else if (f) fxKnobs(+f[1], +f[2]);
+  } catch (e) { /* si no se puede, ese parámetro simplemente no se automatiza */ }
+}
+function runAutos() {
+  if (!playing || S.mode !== 'song' || !S.clips.length) return;
+  const q0 = sched.queue[0], fr = q0 && ctx ? clamp((ctx.currentTime - q0.t) / stepDur(), 0, 1) : 0;
+  const pos = uiPos.bar + (Math.max(0, uiPos.step) + fr) / STEPS;
+  for (const c of S.clips) {
+    if (c.aid == null) continue;
+    const a = S.autos.find(x => x.id === c.aid); if (!a || pos < c.b || pos >= c.b + a.len) continue;
+    const r = KREG.get(a.pid); if (!r) { warmParam(a.pid); continue; }
+    const u = interp(a.pts, (pos - c.b) / a.len);
+    if (r.lastU !== u) { r.lastU = u; r.setU(u); }
+  }
+}
 function knob(label, o) {
   const { min, max, value, onChange, fmt, step = 0, curve = 1, def } = o;
   let v = value;
@@ -758,6 +803,11 @@ function knob(label, o) {
     set(fromU(su + (sy - e.clientY) / 160), true);
   });
   paint();
+  if (kctx) {
+    let pid = kctx.base + ':' + label; const n = kctx.seen[pid] = (kctx.seen[pid] || 0) + 1; if (n > 1) pid += '#' + n;
+    const info = { pid, label: kctx.name + ' · ' + label, fmt: fmt || ((x) => x.toFixed(2)), min, max, curve, u: () => toU(v), setU: (u) => set(fromU(u), true), val: (u) => fromU(u) };
+    KREG.set(pid, info); holdAuto(kn, () => info);
+  }
   return el;
 }
 function seg(labels, idx, onPick, cls = '') {
@@ -928,7 +978,7 @@ function buildSf2(ch) {
   return root;
 }
 function openPlugin(ch) {
-  const root = ch.type === 'osc3' ? build3x(ch) : ch.type === 'violin' ? buildViolin(ch) : buildSf2(ch);
+  const root = withK('ch' + ch.id, ch.name, () => (ch.type === 'osc3' ? build3x(ch) : ch.type === 'violin' ? buildViolin(ch) : buildSf2(ch)));
   $$('.box', root).forEach(b => { if ($('.krow', b)) b.classList.add('opt'); });
   const apply = () => root.classList.toggle('nopts', S.ui.plug === false);
   apply();
@@ -1868,6 +1918,7 @@ function frame(now) {
       uiPos.step = q[0].step; uiPos.bar = q[0].bar; paintPlayhead();
     }
   }
+  runAutos();
   if (ctx && drawerOpen && curPanel === 'mixer') for (const k in MIXN) { const n = MIXN[k]; if (!n.an) continue;
     n.an.getByteTimeDomainData(n.buf); let mx = 0; for (let q = 0; q < n.buf.length; q += 2) mx = Math.max(mx, Math.abs(n.buf[q] - 128));
     const m = document.querySelector('.meter[data-i="' + k + '"]'); if (m) m.style.setProperty('--l', Math.min(100, mx / 128 * 130) + '%'); }
@@ -2065,9 +2116,13 @@ function renderMixer() {
     fader.addEventListener('pointermove', (e) => { if (drag) move(e); });
     fader.addEventListener('pointerup', () => { drag = false; save(); });
     fader.addEventListener('dblclick', () => { cfg.vol = i === 0 ? 0.85 : 1; applyInsert(i); save(); renderMixer(); });
+    { const pid = 'mix' + i + ':vol', nmx = i === 0 ? 'Master' : cfg.name;
+      KREG.set(pid, { pid, label: nmx + ' · Volumen', fmt: (u) => fmtDb(u2g(u)) + ' dB', min: 0, max: 1, curve: 1, u: () => g2u(cfg.vol),
+        setU: (u) => { cfg.vol = Math.round(u2g(u) * 1000) / 1000; fader.style.setProperty('--y', (98 - u * 96) + '%'); db.textContent = fmtDb(cfg.vol); applyInsert(i); }, val: (u) => u });
+      holdAuto(fader, () => KREG.get(pid)); }
     const nm = h('button', { class: 'nm', onclick: () => { mixSel = i; renderMixer(); } }, i === 0 ? 'Master' : cfg.name, used.has(i) && i ? h('b', { class: 'dot' }, '●') : '');
     const kids = [nm];
-    if (i > 0) kids.push(knob('Pan', { min: -1, max: 1, value: cfg.pan, def: 0, fmt: panF, onChange: v => { cfg.pan = v; applyInsert(i); save(); } }));
+    if (i > 0) kids.push(withK('mix' + i, cfg.name, () => knob('Pan', { min: -1, max: 1, value: cfg.pan, def: 0, fmt: panF, onChange: v => { cfg.pan = v; applyInsert(i); save(); } })));
     else kids.push(h('div', { style: 'height:58px' }));
     kids.push(h('div', { class: 'fwrap' }, meter, fader), db);
     if (i > 0) {
@@ -2100,11 +2155,18 @@ function renderMixFx() {
     box.append(row);
   });
 }
+function fxKnobs(i, k) {
+  const cfg = mixCfg(i), s = cfg.fx[k]; if (!s) return h('div');
+  const def = FXTYPES[s.type], row = h('div', { class: 'krow' });
+  withK('fx:' + i + ':' + k + ':' + s.type, (i === 0 ? 'Master' : cfg.name) + ' · ' + def.label, () => {
+    for (const [id, label, min, max, d, fmt, curve, step] of def.params)
+      row.append(knob(label, { min, max, value: s.p[id], def: d, fmt, curve, step, onChange: v => { s.p[id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(id, v); save(); } }));
+  });
+  return row;
+}
 function openFx(i, k) {
   const cfg = mixCfg(i), s = cfg.fx[k]; if (!s) return;
-  const def = FXTYPES[s.type], row = h('div', { class: 'krow' });
-  for (const [id, label, min, max, d, fmt, curve, step] of def.params)
-    row.append(knob(label, { min, max, value: s.p[id], def: d, fmt, curve, step, onChange: v => { s.p[id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(id, v); save(); } }));
+  const def = FXTYPES[s.type], row = fxKnobs(i, k);
   const body = def.skin === 'amp'
     ? h('div', { class: 'ampface' }, h('div', { class: 'amphead' }, h('b', {}, 'Flora Valve'), h('small', {}, def.subtitle)), row)
     : h('div', { class: 'box' }, row);
@@ -2117,7 +2179,7 @@ const defEd = () => ({ vol: 0.8, pan: 0, pitch: 0, st: 0, start: 0, end: 1, mode
 const edOf = (sm) => sm.ed || (sm.ed = defEd());
 const edKey = (sm) => { const d = edOf(sm); return [d.pitch, d.st, d.start, d.end, d.mode].join('|'); };
 const effDur = (sm) => { const d = edOf(sm), tr = (d.end - d.start) * sm.dur, r = Math.pow(2, d.st), pr = Math.pow(2, d.pitch / 12); return d.mode === 'resample' ? tr * r / pr : tr * r; };
-const clipBars = (c) => { const s = S.samples.find(x => x.id === c.sid); return s ? Math.max(0.25, effDur(s) / (STEPS * stepDur())) : 1; };
+const clipBars = (c) => { if (c.aid != null) { const a = S.autos.find(x => x.id === c.aid); return a ? a.len : 1; } const s = S.samples.find(x => x.id === c.sid); return s ? Math.max(0.25, effDur(s) / (STEPS * stepDur())) : 1; };
 const PREP = new Map();                                   // id -> { key, buf, rate }: audio ya procesado (resample / stretch / stretch pro)
 async function stretchChans(ch, ratio, pro) {             // estiramiento de tiempo sin cambiar el tono: OLA (Stretch) o WSOLA (Stretch Pro)
   const n = ch[0].length, G = pro ? 2048 : 1536, Hs = G >> 1, Ha = Hs / ratio, nout = Math.ceil(n * ratio) + G;
@@ -2196,7 +2258,7 @@ async function loadSamplesStored() {
   renderSamples(); refreshClips();
 }
 function renderSamples() {
-  const box = $('#smpList'); if (!box) return; box.innerHTML = '';
+  const box = $('#smpList'); if (!box) return; box.innerHTML = ''; renderAutos();
   if (!S.samples.length) box.append(h('div', { class: 'fempty' }, h('p', {}, 'Todavía no hay samples. Cargá un archivo de audio y arrastrá el ⠿ hasta la playlist.')));
   for (const sm of S.samples) {
     const grip = h('span', { class: 'sgrip', title: 'Arrastrar a la playlist' }, '⠿');
@@ -2210,6 +2272,59 @@ function renderSamples() {
         save(); renderSamples(); refreshClips();
       } }, '✕')));
   }
+}
+function renderAutos() {
+  const box = $('#autoList'); if (!box) return; box.innerHTML = '';
+  if (!S.autos.length) box.append(h('div', { class: 'fempty' }, h('p', {}, 'Mantené presionado cualquier perilla o fader para crear su automatización, y arrastrala a la playlist.')));
+  for (const a of S.autos) {
+    const grip = h('span', { class: 'sgrip', title: 'Arrastrar a la playlist' }, '∿');
+    grip.addEventListener('pointerdown', (e) => startSmpDrag(e, { aid: a.id, name: a.label }, grip));
+    box.append(h('div', { class: 'sitem auto' }, grip,
+      h('button', { class: 'snm', onclick: () => editAuto(a) }, a.label, h('small', {}, a.len + ' compases · ' + a.pts.length + ' puntos')),
+      h('button', { class: 'sdel', 'aria-label': 'Quitar', onclick: async () => {
+        if (!await dialog({ title: 'Quitar automatización', text: a.label + ' y sus clips en la playlist.', ok: 'Quitar' })) return;
+        S.autos = S.autos.filter(x => x.id !== a.id); S.clips = S.clips.filter(c => c.aid !== a.id); save(); renderAutos(); refreshClips();
+      } }, '✕')));
+  }
+}
+function editAuto(a) {
+  const W = 480, H = 220, cv = h('canvas', { class: 'sedit aedit', width: W, height: H }), info = h('div', { class: 'tag' }, '');
+  let erase = false, sel = -1;
+  const reg = () => KREG.get(a.pid);
+  const draw = () => {
+    const x = cv.getContext('2d'); x.clearRect(0, 0, W, H);
+    x.strokeStyle = '#2a3139'; x.lineWidth = 1; x.beginPath();
+    for (let i = 1; i < a.len * 4; i++) { const X = i / (a.len * 4) * W; x.moveTo(X, 0); x.lineTo(X, H); }
+    for (let i = 1; i < 4; i++) { x.moveTo(0, i * H / 4); x.lineTo(W, i * H / 4); } x.stroke();
+    x.strokeStyle = '#3a4550'; x.beginPath(); for (let i = 1; i < a.len; i++) { const X = i / a.len * W; x.moveTo(X, 0); x.lineTo(X, H); } x.stroke();
+    x.strokeStyle = '#6fb1ff'; x.lineWidth = 3; x.beginPath(); a.pts.forEach(([px, py], i) => { const X = px * W, Y = (1 - py) * H; i ? x.lineTo(X, Y) : x.moveTo(X, Y); }); x.stroke();
+    a.pts.forEach(([px, py], i) => { x.fillStyle = i === sel ? '#ffa534' : '#fff'; x.beginPath(); x.arc(px * W, (1 - py) * H, i === sel ? 9 : 7, 0, 7); x.fill(); });
+    const r = reg(), p = a.pts[sel];
+    info.textContent = a.label + (p && r ? ' · ' + r.fmt(r.val(p[1])) : '') + (erase ? ' · modo borrar' : '');
+  };
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp(1 - (e.clientY - r.top) / r.height, 0, 1), r]; };
+  cv.addEventListener('pointerdown', (e) => {
+    cv.setPointerCapture(e.pointerId); const [x, y, r] = pos(e);
+    let best = -1, bd = 1e9; a.pts.forEach(([px, py], i) => { const d = Math.hypot((px - x) * r.width, (py - y) * r.height); if (d < bd) { bd = d; best = i; } });
+    if (bd < 22) { if (erase) { if (a.pts.length > 2 && best > 0 && best < a.pts.length - 1) a.pts.splice(best, 1); sel = -1; } else sel = best; }
+    else if (!erase) { const i = a.pts.findIndex(p => p[0] > x); const at = i < 0 ? a.pts.length : i; a.pts.splice(at, 0, [x, y]); sel = at; }
+    draw();
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!cv.hasPointerCapture(e.pointerId) || sel < 0 || !a.pts[sel]) return; const [x, y] = pos(e), last = a.pts.length - 1;
+    a.pts[sel][1] = y;
+    if (sel > 0 && sel < last) a.pts[sel][0] = clamp(x, a.pts[sel - 1][0] + 0.002, a.pts[sel + 1][0] - 0.002);
+    draw();
+  });
+  cv.addEventListener('pointerup', () => { save(); refreshClips(); renderAutos(); });
+  const be = h('button', { class: 'rchip', onclick: () => { erase = !erase; be.classList.toggle('on', erase); draw(); } }, 'Borrar puntos');
+  const len = h('b', { class: 'alen' }, a.len + ' compases');
+  const setLen = (d) => { a.len = clamp(a.len + d, 1, 32); len.textContent = a.len + ' compases'; draw(); save(); refreshClips(); renderAutos(); };
+  const flat = h('button', { class: 'rchip', onclick: () => { const u = a.pts[0][1]; a.pts = [[0, u], [1, u]]; sel = -1; draw(); save(); refreshClips(); renderAutos(); } }, 'Plano');
+  draw();
+  sheet('Automatización', h('div', { class: 'box' }, info, cv,
+    h('div', { class: 'mxh' }, be, flat, h('span', { class: 'alr' }, h('button', { class: 'rchip', onclick: () => setLen(-1) }, '−'), len, h('button', { class: 'rchip', onclick: () => setLen(1) }, '+'))),
+    h('small', { class: 'shint' }, 'Tocá para agregar un punto, arrastrá para moverlo. Sonará cuando la arrastres a la playlist y reproduzcas en modo SONG.')));
 }
 function smpName(sm) {                                   // tocar = escuchar; mantener presionado = menú (Duplicar / Editar)
   let timer = 0, long = false, x0 = 0, y0 = 0;
@@ -2290,7 +2405,7 @@ function startSmpDrag(e, sm, grip) {
     if (b < 0 || t < 0 || b >= BARS) { flash('Soltalo sobre una celda de la playlist'); return; }
     while (S.playlist.length <= t) S.playlist.push(Array(BARS).fill(0));
     S.clips = S.clips.filter(c => !(c.t === t && c.b === b));
-    S.clips.push({ sid: sm.id, t, b }); refreshClips(); save(); flash('Sample en pista ' + (t + 1) + ', compás ' + (b + 1));
+    S.clips.push(sm.aid != null ? { aid: sm.aid, t, b } : { sid: sm.id, t, b }); refreshClips(); save(); flash((sm.aid != null ? 'Automatización' : 'Sample') + ' en pista ' + (t + 1) + ', compás ' + (b + 1));
   };
   grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', cancel);
 }
