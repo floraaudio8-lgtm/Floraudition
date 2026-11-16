@@ -54,3 +54,4 @@ Pendiente, en este orden sugerido:
 - Compilar: push a `main` → Actions → Release `build-N` (`FloraEnsamble.apk`).
 
 - [x] Files: botón ⬇ Descargar (URL directa → carpeta SoundFonts del work folder) y tocar un .sf2 lo carga en el primer SF2 Player. Permiso INTERNET agregado. Sin probar en teléfono real.
+- [x] Piano roll: carril de velocidad, copiar/cortar/pegar, quantize, legato, invertir, voltear, humanizar, cortar ½, acordes al poner notas (Mayor/Menor/7ma/Min7/Sus4). Pendiente: rango C0–B10, ghost notes, carriles de control, arpegiador, más herramientas.

@@ -414,3 +414,8 @@ button:disabled{box-shadow:none}
 .fitem small{color:#aab4be;flex:none}
 .flash{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);background:#12161aee;color:#e1e7ec;border:1px solid #0a0c0e;border-radius:8px;padding:10px 14px;font-size:13px;z-index:60;transition:opacity .35s;max-width:86%}
 .flash.off{opacity:0}
+.vlane{flex:none;height:78px;overflow:hidden;background:#12161b;border-top:1px solid #0a0c0e;position:relative;touch-action:none}
+.vlin{position:relative;height:100%}
+.vlbl{position:sticky;left:4px;top:2px;font-size:10px;color:#8a95a3;z-index:2;display:block;height:0;pointer-events:none;padding-left:4px}
+.vb{position:absolute;bottom:2px;border-radius:2px 2px 0 0;background:linear-gradient(hsl(var(--h),52%,62%),hsl(var(--h),52%,44%));max-height:calc(100% - 16px)}
+.vb.sel{outline:1px solid #fff}

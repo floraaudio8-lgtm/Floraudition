@@ -380,7 +380,7 @@ function scheduleStep(step, bar, t) {
       if (!arr || !arr.length) continue;
       for (const c of chainsFor(arr)) {
         if (c.head.s !== off) continue;
-        const hnd = trigger(ch, c.head.p, t, (c.end - c.head.s) * sd * 0.97, 0.8);
+        const hnd = trigger(ch, c.head.p, t, (c.end - c.head.s) * sd * 0.97, c.head.v == null ? 0.8 : c.head.v);
         if (hnd) for (const m of c.slides) hnd.glide(m.p, t + (m.s - c.head.s) * sd, Math.min(0.1, sd * 0.9));
       }
     }
@@ -1151,7 +1151,8 @@ const ICON_ERASER = '<svg viewBox="0 0 24 24"><path d="M15.1 3.5a2 2 0 0 1 2.8 0
 function openRoll(ch) {
   const LO = 36, HI = 95, KEYW = 56, RULH = 24, NROWS = HI - LO + 1, HANDLE = 18, MAXSTEPS = MAXBARS * STEPS;
   let COLW = clamp(S.ui.rx || 42, 16, 140), ROWH2 = clamp(S.ui.ry || 26, 14, 60);
-  let tool = 'pencil', slide = false, len = 1, snap = 1;
+  let tool = 'pencil', slide = false, len = 1, snap = 1, lastVel = 0.8, chord = 0, clip = [];
+  const CHORDS = [['Acorde', []], ['Mayor', [4, 7]], ['Menor', [3, 7]], ['7ma', [4, 7, 10]], ['Min7', [3, 7, 10]], ['Sus4', [5, 7]]];
   const sel = new Set();                                              // notas seleccionadas
   /* escala: S.ui.scale = { root: 0..11 (C=0), type: 'off'|'maj'|'min', snap: bool } */
   const SCALES = { maj: [0, 2, 4, 5, 7, 9, 11], min: [0, 2, 3, 5, 7, 8, 10] };
@@ -1192,15 +1193,15 @@ function openRoll(ch) {
   grid.append(h('div', { class: 'rcorner' }), ruler, keys, area);
   const V = 'linear-gradient(to right,#5a6573 1px,transparent 1px),linear-gradient(to right,#39424d 1px,transparent 1px),linear-gradient(to right,#1a2026 1px,transparent 1px)';
 
-  function draw() {
+  let draw = function () {
     notesEl.innerHTML = '';
     for (const n of arr()) {
       if (n.p < LO || n.p > HI) continue;
       notesEl.append(h('div', { class: 'rn' + (n.sl ? ' sl' : '') + (sel.has(n) ? ' sel' : ''),
-        style: `left:${n.s * COLW}px;top:${(HI - n.p) * ROWH2}px;width:${n.l * COLW - 1}px;height:${ROWH2 - 1}px` },
+        style: `left:${n.s * COLW}px;top:${(HI - n.p) * ROWH2}px;width:${n.l * COLW - 1}px;height:${ROWH2 - 1}px;opacity:${0.45 + 0.55 * (n.v == null ? 0.8 : n.v)}` },
         (n.sl ? '↗ ' : '') + noteName(n.p)));
     }
-  }
+  };
   function layout() {
     const w = nsteps * COLW, ht = NROWS * ROWH2;
     grid.style.setProperty('--rh', ROWH2 + 'px');
@@ -1219,6 +1220,7 @@ function openRoll(ch) {
     paintRows();
     draw();
   }
+  const _draw0 = draw;
   function paintRows() {
     stripes.innerHTML = '';
     const on = scaleOn();
@@ -1249,9 +1251,11 @@ function openRoll(ch) {
   const noteAt = (s, p) => arr().find(n => n.p === p && s >= n.s && s < n.s + n.l);
   function setLen(n, l) { n.l = clamp(l, 1, MAXSTEPS - n.s); len = n.l; fit(); }
   function place(s, p) {
-    const n = { s, p, l: Math.min(Math.max(len, snap), MAXSTEPS - s) };
+    const n = { s, p, l: Math.min(Math.max(len, snap), MAXSTEPS - s), v: lastVel };
     if (slide) n.sl = true;
-    arr().push(n); preview(ch, p); fit();
+    arr().push(n); preview(ch, p);
+    for (const iv of CHORDS[chord][1]) if (p + iv <= HI) arr().push({ s, p: p + iv, l: n.l, v: lastVel });
+    fit();
     return n;
   }
   function eraseAt(c) {
@@ -1418,6 +1422,21 @@ function openRoll(ch) {
     for (const n of ns) if (n.s + span + n.l <= MAXSTEPS) copies.push(Object.assign({}, n, { s: n.s + span }));
     sel.clear(); copies.forEach(n => { arr().push(n); sel.add(n); });
   });
+  const copy = () => { if (!sel.size) return; const ns = [...sel], a = Math.min(...ns.map(n => n.s)); clip = ns.map(n => Object.assign({}, n, { s: n.s - a })); flash('Copiado: ' + clip.length + ' notas'); };
+  const cut = () => { copy(); del(); };
+  const paste = () => {
+    if (!clip.length) return; pushUndo();
+    const a = Math.round(wrap.scrollLeft / COLW / snap) * snap; sel.clear();
+    for (const c of clip) if (a + c.s + c.l <= MAXSTEPS) { const n = Object.assign({}, c, { s: a + c.s }); arr().push(n); sel.add(n); }
+    fit(); save(); updSel();
+  };
+  const target = (fn) => () => { const ns = sel.size ? [...sel] : arr(); if (!ns.length) return; pushUndo(); fn(ns); fit(); save(); updSel(); };
+  const quant = target((ns) => ns.forEach(n => { n.s = clamp(Math.round(n.s / snap) * snap, 0, MAXSTEPS - n.l); }));
+  const legato = target((ns) => { const a = arr().slice().sort((x, y) => x.s - y.s); ns.forEach(n => { const nx = a.find(m => m.s > n.s && m.p === n.p); if (nx) n.l = nx.s - n.s; }); });
+  const reverse = target((ns) => { const a = Math.min(...ns.map(n => n.s)), b = Math.max(...ns.map(n => n.s + n.l)); ns.forEach(n => { n.s = a + b - n.s - n.l; }); });
+  const flip = target((ns) => { const a = Math.min(...ns.map(n => n.p)), b = Math.max(...ns.map(n => n.p)); ns.forEach(n => { n.p = a + b - n.p; }); });
+  const humanize = target((ns) => ns.forEach(n => { n.v = clamp((n.v == null ? 0.8 : n.v) + (Math.random() - 0.5) * 0.3, 0.1, 1); }));
+  const chop = target((ns) => { ns.slice().forEach(n => { if (n.l >= 2 * snap) { const h2 = Math.floor(n.l / 2 / snap) * snap || snap; const b = Object.assign({}, n, { s: n.s + h2, l: n.l - h2 }); n.l = h2; arr().push(b); if (sel.has(n)) sel.add(b); } }); });
   const del = act((ns) => { pat.notes[ch.id] = arr().filter(n => !sel.has(n)); sel.clear(); });
   const snapSel = h('select', { class: 'rsnap', 'aria-label': 'Snap (cuadrícula)',
     onchange: (e) => { snap = +e.target.value; len = snap; } },
@@ -1444,9 +1463,10 @@ function openRoll(ch) {
     const sh2 = sheet('Escala', box);
     function refresh() { save(); paintRows(); updScale(); sh2.close(); openScale(); }
   }
+  const bChord = h('button', { class: 'rchip', 'aria-label': 'Acordes', onclick: () => { chord = (chord + 1) % CHORDS.length; bChord.textContent = CHORDS[chord][0]; bChord.classList.toggle('on', !!chord); } }, 'Acorde');
   const bUndo = h('button', { class: 'rchip', 'aria-label': 'Deshacer', onclick: undo }, '↶');
   const bRedo = h('button', { class: 'rchip', 'aria-label': 'Rehacer', onclick: redo }, '↷');
-  const selBtns = [['Todo', selectAll, false], ['Dup', dup, true], ['+1', shift(1), true], ['−1', shift(-1), true],
+  const selBtns = [['Todo', selectAll, false], ['Copiar', copy, true], ['Cortar', cut, true], ['Pegar', paste, false], ['Quantize', quant, false], ['Legato', legato, false], ['Invertir ↔', reverse, false], ['Voltear ↕', flip, false], ['Humanizar', humanize, false], ['Cortar ½', chop, false], ['Dup', dup, true], ['+1', shift(1), true], ['−1', shift(-1), true],
     ['+12', shift(12), true], ['−12', shift(-12), true], ['Supr', del, true]]
     .map(([t, fn, needs]) => { const b = h('button', { class: 'rchip', onclick: fn }, t); b.dataset.needs = needs ? '1' : ''; return b; });
   function updSel() {
@@ -1454,7 +1474,7 @@ function openRoll(ch) {
     selBtns.forEach(b => { b.disabled = !!b.dataset.needs && !sel.size; });
   }
   updScale();
-  const bar2 = h('div', { class: 'rbar rbar2' }, bScale, bScSnap, snapSel, bUndo, bRedo, selBtns);
+  const bar2 = h('div', { class: 'rbar rbar2' }, bChord, bScale, bScSnap, snapSel, bUndo, bRedo, selBtns);
   const ropts = h('div', { class: 'ropts' }, bar, bar2, hint);
   function applyRoll() {
     ropts.style.display = S.ui.roll === false ? 'none' : '';
@@ -1506,13 +1526,35 @@ function openRoll(ch) {
     else if (m && k === 'y') { e.preventDefault(); redo(); }
     else if (m && k === 'a') { e.preventDefault(); selectAll(); }
     else if (m && k === 'd') { e.preventDefault(); dup(); }
+    else if (m && k === 'c') { e.preventDefault(); copy(); }
+    else if (m && k === 'x') { e.preventDefault(); cut(); }
+    else if (m && k === 'v') { e.preventDefault(); paste(); }
+    else if (m && k === 'q') { e.preventDefault(); quant(); }
     else if (k === 'delete' || k === 'backspace') { e.preventDefault(); del(); }
     else if (k === 'arrowup') { e.preventDefault(); shift(e.shiftKey ? 12 : 1)(); }
     else if (k === 'arrowdown') { e.preventDefault(); shift(e.shiftKey ? -12 : -1)(); }
   }
   updSel();
+  const vin = h('div', { class: 'vlin' }), vlane = h('div', { class: 'vlane' }, h('span', { class: 'vlbl' }, 'Velocidad'), vin);
+  function drawVel() {
+    vin.innerHTML = ''; vin.style.width = (KEYW + nsteps * COLW) + 'px';
+    for (const n of arr()) { const v = n.v == null ? 0.8 : n.v;
+      vin.append(h('div', { class: 'vb' + (sel.has(n) ? ' sel' : ''), style: `left:${KEYW + n.s * COLW + 1}px;width:${Math.max(5, Math.min(COLW - 2, 14))}px;height:${Math.round(v * 100)}%;--h:${ch.hue || 200}` })); }
+    vlane.scrollLeft = wrap.scrollLeft;
+  }
+  let vdrag = false;
+  const vset = (e) => {
+    const r = vlane.getBoundingClientRect(), x = e.clientX - r.left + vlane.scrollLeft - KEYW, v = clamp(1 - (e.clientY - r.top - 14) / Math.max(1, r.height - 18), 0.05, 1);
+    const hit = arr().filter(n => x >= n.s * COLW - 2 && x <= n.s * COLW + 16);
+    if (!hit.length) return; hit.forEach(n => { n.v = v; }); lastVel = v; drawVel(); draw();
+  };
+  vlane.addEventListener('pointerdown', (e) => { vdrag = true; vlane.setPointerCapture(e.pointerId); pushUndo(); vset(e); });
+  vlane.addEventListener('pointermove', (e) => { if (vdrag) vset(e); });
+  vlane.addEventListener('pointerup', () => { vdrag = false; save(); });
+  wrap.addEventListener('scroll', () => { vlane.scrollLeft = wrap.scrollLeft; }, { passive: true });
+  const _d1 = draw; draw = function () { _d1(); drawVel(); };
   const mid = h('div', { class: 'rmid' }, wrap, bars[1].bar);
-  const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, ropts, mid, bars[0].bar);
+  const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, ropts, mid, vlane, bars[0].bar);
   sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: () => { stopAuto(); document.removeEventListener('keydown', onKey); renderRack(); refreshClips(); }, actions: [bOpts] });
   document.addEventListener('keydown', onKey);
   layout();
