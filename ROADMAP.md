@@ -29,7 +29,7 @@ Pendiente, en este orden sugerido:
 - [ ] Rango C0–B10 (numeración C5=60 → 0..131).
 
 ## Plugins nativos (decisión del usuario: reemplazan a los "mini VST", que se quitaron en build-21; siguen en el historial de git)
-- [x] Flora Violin (plugin propio incluido en la app): modelado físico por guía de ondas en AudioWorklet, foto del violín con punto por nota, rueda de bend, Pitch ±48 st, rango de bend hasta 48 st, vibrato, legato/portamento, cuerpo. Falta probarlo en teléfono real.
+- [x] Flora Violin (plugin propio incluido en la app): modelado físico por guía de ondas en AudioWorklet, foto del violín con punto por nota, rueda de bend, Pitch ±48 st, rango de bend hasta 48 st, vibrato, legato/portamento, cuerpo. El AudioWorklet no carga desde file:// (WebView de Android), por eso usa un motor de compatibilidad (ScriptProcessorNode) automático. Mejor opción futura: servir los assets con WebViewAssetLoader (https) o pasar el DSP a C++/NDK. Falta probarlo en teléfono real.
 - [ ] Flora Violin, mejoras: cuerdas separadas (G D A E) y polifonía, cambios de dirección del arco, pizzicato/col legno, trémolo, sordina, imagen propia elegible para cada plugin.
 - [ ] Definir arquitectura: motor de audio nativo (C++/NDK + Oboe) y cómo conviven los plugins nativos con el audio actual (Web Audio).
 - [ ] Primer plugin nativo (candidato: violín por modelado físico, portando el DSP que estaba en el commit "Mini Violín").

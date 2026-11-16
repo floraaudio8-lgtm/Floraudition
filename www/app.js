@@ -874,7 +874,7 @@ function openPlugin(ch) {
    fricción de arco). El DSP corre en un AudioWorklet; la ventana muestra
    la foto del violín y un punto donde cae cada nota.
    ===================================================================== */
-const FLORA_WORKLET = `
+const FLORA_DSP = `
 class FloraViolinDsp {
   constructor(sr) {
     this.sr = sr;
@@ -960,7 +960,8 @@ class FloraViolinDsp {
     }
     if (!this.gate && this.env < 0.001 && peak < 0.0004) this.idle = true;   // fin de la nota: se apaga el motor
   }
-}
+}`;
+const FLORA_WORKLET = FLORA_DSP + `
 class FloraHost extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -990,13 +991,42 @@ class FloraHost extends AudioWorkletProcessor {
   }
 }
 registerProcessor('flora-violin', FloraHost);`;
-let workletReady = false, workletErr = '';
-const VIO = {};                    // chId -> AudioWorkletNode
+let workletReady = false, workletErr = '', engineMode = '', engineP = null;
 function initWorklet() {
-  if (!ctx.audioWorklet) { workletErr = 'Este dispositivo no soporta AudioWorklet'; return; }
+  if (engineP) return;
+  const fallback = (why) => { engineMode = 'compat'; workletErr = ''; workletReady = true; engineWhy = why; };
+  if (!ctx.audioWorklet || window.__forceSpn) { fallback('sin AudioWorklet'); engineP = Promise.resolve(); return; }
   const url = URL.createObjectURL(new Blob([FLORA_WORKLET], { type: 'text/javascript' }));
-  ctx.audioWorklet.addModule(url).then(() => { workletReady = true; URL.revokeObjectURL(url); })
-    .catch((e) => { workletErr = 'No se pudo iniciar el motor de audio del plugin: ' + (e && e.message || e); });
+  const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('tiempo agotado')), 2500));
+  engineP = Promise.race([ctx.audioWorklet.addModule(url), timeout])
+    .then(() => { engineMode = 'worklet'; workletReady = true; URL.revokeObjectURL(url); })
+    .catch((e) => fallback('AudioWorklet falló: ' + (e && e.message || e)));
+}
+let engineWhy = '';
+const VIO = {};                    // chId -> nodo del motor (AudioWorkletNode o compatibilidad)
+let floraDspClass = null;
+function dspClass() { return floraDspClass || (floraDspClass = new Function(FLORA_DSP + '; return FloraViolinDsp;')()); }
+/* Motor de compatibilidad: el mismo DSP en un ScriptProcessorNode (hilo principal). Misma interfaz que el worklet. */
+function compatNode(ch) {
+  const plug = new (dspClass())(ctx.sampleRate), q = [];
+  const node = ctx.createScriptProcessor(2048, 1, 2);
+  node.onaudioprocess = (e) => {
+    const L = e.outputBuffer.getChannelData(0), R = e.outputBuffer.getChannelData(1), n = L.length, sr = ctx.sampleRate;
+    L.fill(0); R.fill(0);
+    const t0 = e.playbackTime || ctx.currentTime;
+    let pos = 0;
+    while (pos < n) {
+      let next = n;
+      while (q.length) {
+        const off = Math.round((q[0].time - t0) * sr);
+        if (off <= pos) { const m = q.shift(); if (m.t === 'on') plug.noteOn(m.note, m.vel); else if (m.t === 'off') plug.noteOff(m.note); else plug.slideTo(m.note); }
+        else { next = Math.min(n, off); break; }
+      }
+      if (next > pos) { plug.process(L, R, pos, next); pos = next; }
+    }
+  };
+  node.port = { postMessage: (m) => { if (m.t === 'param') plug.param(m.id, m.v); else { q.push(m); q.sort((a, b) => a.time - b.time); } } };
+  return node;
 }
 const VIOLIN_PARAMS = [
   // id, nombre, min, max, def, unidad, curva, paso
@@ -1015,7 +1045,8 @@ function violinParams() {
 function violinNode(ch) {
   if (VIO[ch.id]) return VIO[ch.id];
   if (!workletReady) return null;
-  const node = new AudioWorkletNode(ctx, 'flora-violin', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+  const node = engineMode === 'compat' ? compatNode(ch)
+    : new AudioWorkletNode(ctx, 'flora-violin', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
   node.connect(chNodes(ch).in);
   for (const id in ch.params.v) node.port.postMessage({ t: 'param', id, v: ch.params.v[id] });
   VIO[ch.id] = node;
@@ -1023,7 +1054,10 @@ function violinNode(ch) {
 }
 function playViolin(ch, note, t, dur, vel) {
   const node = violinNode(ch);
-  if (!node) return null;
+  if (!node) {
+    if (engineP && !workletReady) engineP.then(() => { const n = violinNode(ch); if (n) { n.port.postMessage({ t: 'on', time: t, note, vel }); n.port.postMessage({ t: 'off', time: t + dur, note }); } });
+    return null;
+  }
   node.port.postMessage({ t: 'on', time: t, note, vel });
   node.port.postMessage({ t: 'off', time: t + dur, note });
   return { glide: (nn, tt) => { node.port.postMessage({ t: 'slide', time: tt, note: nn }); if (ch.onNote) ch.onNote(nn, tt, 0.4); } };
@@ -1044,7 +1078,9 @@ function buildViolin(ch) {
   const p = ch.params, V = p.v;
   const root = h('div', { class: 'plug' });
   const post = (id, v) => { if (VIO[ch.id]) VIO[ch.id].port.postMessage({ t: 'param', id, v }); };
-  const status = h('div', { class: 'sfst' }, workletErr || '');
+  const status = h('div', { class: 'sfst' });
+  const showEngine = () => { status.textContent = workletErr || (engineMode === 'worklet' ? 'Motor: AudioWorklet' : engineMode === 'compat' ? 'Motor: compatibilidad (' + engineWhy + ')' : 'Motor: se inicia al reproducir…'); };
+  showEngine(); const engT = setInterval(() => { if (!status.isConnected) clearInterval(engT); else showEngine(); }, 700);
   // --- imagen central con los puntos de nota
   const dots = h('div', { class: 'vdots' });
   const img = h('div', { class: 'vimg' }, h('img', { src: 'img/flora-violin.png', alt: 'Violín', draggable: 'false' }), dots);
