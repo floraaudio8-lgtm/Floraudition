@@ -384,7 +384,7 @@ function scheduleStep(step, bar, t) {
       if (pat && b0 + patBars(pat) > bar) items.push({ pat, off: (bar - b0) * STEPS + step });
     }
   }
-  if (S.mode === 'song' && step === 0) for (const c of S.clips) if (c.b === bar) { const e = SMP.get(c.sid); if (e) playSampleAt(e.buf, t); }
+  if (S.mode === 'song' && step === 0) for (const c of S.clips) if (c.b === bar) { const sm = S.samples.find(s => s.id === c.sid); if (sm) playSm(sm, t); }
   const sd = stepDur();
   for (const { pat, off } of items) {
     for (const ch of S.channels) {
@@ -667,7 +667,7 @@ function refreshClips() {
     const sm = S.samples.find(s => s.id === c.sid); if (!sm) continue;
     const cv = h('canvas', { class: 'cw', width: 240, height: 40 });
     const e = SMP.get(c.sid);
-    if (e) { const x = cv.getContext('2d'); x.fillStyle = '#eafff3'; e.peaks.forEach((v, i) => { const hh = Math.max(1, v * 38); x.fillRect(i * 240 / e.peaks.length, 20 - hh / 2, 240 / e.peaks.length - 0.5, hh); }); }
+    if (e) { const d = edOf(sm), a0 = Math.floor(d.start * 240), pk = e.peaks.slice(a0, Math.max(a0 + 1, Math.ceil(d.end * 240))), x = cv.getContext('2d'); x.fillStyle = '#eafff3'; pk.forEach((v, i) => { const hh = Math.max(1, v * 38); x.fillRect(i * 240 / pk.length, 20 - hh / 2, 240 / pk.length - 0.5, hh); }); }
     g.append(h('div', { class: 'clip aclip', 'data-t': c.t, 'data-b': c.b, 'data-bars': clipBars(c), style: '--h:150' }, h('span', { class: 'cn' }, '♪ ' + sm.name), cv));
   }
   layoutClips();
@@ -2113,12 +2113,64 @@ function openFx(i, k) {
 
 /* =============== samples (panel derecho) =============== */
 const SMP = new Map();                                    // id -> { buf, peaks }
-const clipBars = (c) => { const s = S.samples.find(x => x.id === c.sid); return s ? Math.max(0.25, s.dur / (STEPS * stepDur())) : 1; };
+const defEd = () => ({ vol: 0.8, pan: 0, pitch: 0, st: 0, start: 0, end: 1, mode: 'resample' });   // st = log2(factor de tiempo)
+const edOf = (sm) => sm.ed || (sm.ed = defEd());
+const edKey = (sm) => { const d = edOf(sm); return [d.pitch, d.st, d.start, d.end, d.mode].join('|'); };
+const effDur = (sm) => { const d = edOf(sm), tr = (d.end - d.start) * sm.dur, r = Math.pow(2, d.st), pr = Math.pow(2, d.pitch / 12); return d.mode === 'resample' ? tr * r / pr : tr * r; };
+const clipBars = (c) => { const s = S.samples.find(x => x.id === c.sid); return s ? Math.max(0.25, effDur(s) / (STEPS * stepDur())) : 1; };
+const PREP = new Map();                                   // id -> { key, buf, rate }: audio ya procesado (resample / stretch / stretch pro)
+async function stretchChans(ch, ratio, pro) {             // estiramiento de tiempo sin cambiar el tono: OLA (Stretch) o WSOLA (Stretch Pro)
+  const n = ch[0].length, G = pro ? 2048 : 1536, Hs = G >> 1, Ha = Hs / ratio, nout = Math.ceil(n * ratio) + G;
+  const outs = ch.map(() => new Float32Array(nout)), norm = new Float32Array(nout), win = new Float32Array(G);
+  for (let i = 0; i < G; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / G);
+  const mono = ch.length > 1 ? ch[0].map((v, i) => (v + ch[1][i]) * 0.5) : ch[0], Dl = pro ? 384 : 0;
+  let prev = 0, k = 0;
+  for (let o = 0; o + G <= nout; o += Hs, k++) {
+    let p = Math.round(k * Ha); if (p >= n) break;
+    if (pro && k > 0) {
+      const nat = prev + Hs; let best = -1e30, bo = 0;
+      if (nat + Hs < n) for (let off = -Dl; off <= Dl; off += 2) { const q = p + off; if (q < 0 || q + Hs >= n) continue; let c = 0; for (let i = 0; i < Hs; i += 4) c += mono[nat + i] * mono[q + i]; if (c > best) { best = c; bo = off; } }
+      p = Math.max(0, p + bo);
+    }
+    for (let i = 0; i < G; i++) { const w = win[i]; norm[o + i] += w; const idx = p + i; if (idx < n) for (let c = 0; c < ch.length; c++) outs[c][o + i] += ch[c][idx] * w; }
+    prev = p;
+    if (k % 30 === 0) await new Promise(r => setTimeout(r, 0));
+  }
+  const L = Math.max(1, Math.floor(n * ratio));
+  return outs.map(a => { const r = new Float32Array(L); for (let i = 0; i < L; i++) r[i] = norm[i] > 0.05 ? a[i] / norm[i] : a[i]; return r; });
+}
+async function prepare(sm) {
+  const e = SMP.get(sm.id); if (!e) return null;
+  const d = edOf(sm), key = edKey(sm), cur = PREP.get(sm.id); if (cur && cur.key === key) return cur;
+  const B = e.buf, a = Math.floor(d.start * B.length), b = Math.max(a + 64, Math.floor(d.end * B.length));
+  const r = Math.pow(2, d.st), pr = Math.pow(2, d.pitch / 12);
+  let buf, rate;
+  if (d.mode === 'resample') {
+    rate = pr / r;
+    if (a === 0 && b >= B.length) buf = B;
+    else { buf = new AudioBuffer({ numberOfChannels: B.numberOfChannels, length: Math.min(b, B.length) - a, sampleRate: B.sampleRate }); for (let c = 0; c < B.numberOfChannels; c++) buf.copyToChannel(B.getChannelData(c).subarray(a, Math.min(b, B.length)), c); }
+  } else {
+    rate = pr;
+    const chans = []; for (let c = 0; c < B.numberOfChannels; c++) chans.push(B.getChannelData(c).subarray(a, Math.min(b, B.length)));
+    const out = await stretchChans(chans, r * pr, d.mode === 'pro');
+    if (edKey(sm) !== key) return prepare(sm);          // los parámetros cambiaron mientras se procesaba
+    buf = new AudioBuffer({ numberOfChannels: out.length, length: out[0].length, sampleRate: B.sampleRate }); out.forEach((x, c) => buf.copyToChannel(x, c));
+  }
+  const res = { key, buf, rate }; PREP.set(sm.id, res); return res;
+}
+function playSm(sm, t) {
+  const pr = PREP.get(sm.id);
+  if (!pr || pr.key !== edKey(sm)) { prepare(sm); return; }
+  const d = edOf(sm), src = ctx.createBufferSource(), g = ctx.createGain(), pn = ctx.createStereoPanner();
+  src.buffer = pr.buf; src.playbackRate.value = pr.rate; g.gain.value = d.vol * 1.25; pn.pan.value = d.pan;
+  src.connect(g); g.connect(pn); pn.connect(master); liveSrc.add(src); src.onended = () => liveSrc.delete(src); src.start(t);
+}
 const liveSrc = new Set();
 function playSampleAt(buf, t) {
   const src = ctx.createBufferSource(); src.buffer = buf; src.connect(master);
   liveSrc.add(src); src.onended = () => liveSrc.delete(src); src.start(t);
 }
+function stopSamplesX() {}
 function stopSamples() { liveSrc.forEach(s => { try { s.stop(); } catch (e) {} }); liveSrc.clear(); }
 const idb = () => new Promise((res, rej) => { const r = indexedDB.open('flora-samples', 1); r.onupgradeneeded = () => r.result.createObjectStore('a'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 const idbOp = async (mode, fn) => { const d = await idb(); return new Promise((res, rej) => { const tx = d.transaction('a', mode), rq = fn(tx.objectStore('a')); tx.oncomplete = () => res(rq && rq.result); tx.onerror = () => rej(tx.error); }); };
@@ -2133,13 +2185,14 @@ async function addSample(name, ab) {
   try {
     const copy = ab.slice(0), e = await decodeSample(ab), id = S.nextSmp++;
     SMP.set(id, e); await idbOp('readwrite', st => st.put(copy, id));
-    S.samples.push({ id, name, dur: e.buf.duration }); save(); renderSamples(); flash('Sample cargado: ' + name);
+    S.samples.push({ id, name, dur: e.buf.duration }); await prepare(S.samples[S.samples.length - 1]); save(); renderSamples(); flash('Sample cargado: ' + name);
   } catch (err) { flash('No se pudo leer el audio: ' + name); }
 }
 async function loadSamplesStored() {
   for (const sm of S.samples.slice()) {
     try { const ab = await idbOp('readonly', st => st.get(sm.id)); if (ab) SMP.set(sm.id, await decodeSample(ab)); } catch (e) {}
   }
+  for (const sm of S.samples) await prepare(sm);
   renderSamples(); refreshClips();
 }
 function renderSamples() {
@@ -2152,7 +2205,7 @@ function renderSamples() {
       smpName(sm),
       h('button', { class: 'sdel', 'aria-label': 'Quitar', onclick: async () => {
         if (!await dialog({ title: 'Quitar sample', text: sm.name + ' y sus clips en la playlist.', ok: 'Quitar' })) return;
-        S.samples = S.samples.filter(x => x.id !== sm.id); S.clips = S.clips.filter(c => c.sid !== sm.id); SMP.delete(sm.id);
+        S.samples = S.samples.filter(x => x.id !== sm.id); S.clips = S.clips.filter(c => c.sid !== sm.id); SMP.delete(sm.id); PREP.delete(sm.id);
         try { await idbOp('readwrite', st => st.delete(sm.id)); } catch (e) {}
         save(); renderSamples(); refreshClips();
       } }, '✕')));
@@ -2160,7 +2213,7 @@ function renderSamples() {
 }
 function smpName(sm) {                                   // tocar = escuchar; mantener presionado = menú (Duplicar / Editar)
   let timer = 0, long = false, x0 = 0, y0 = 0;
-  const b = h('button', { class: 'snm', onclick: () => { if (long) { long = false; return; } const e = SMP.get(sm.id); if (e) { initAudio(); playSampleAt(e.buf, ctx.currentTime + 0.01); } } }, sm.name, h('small', {}, sm.dur.toFixed(2) + ' s'));
+  const b = h('button', { class: 'snm', onclick: () => { if (long) { long = false; return; } initAudio(); prepare(sm).then(() => playSm(sm, ctx.currentTime + 0.01)); } }, sm.name, h('small', {}, effDur(sm).toFixed(2) + ' s'));
   const cancel = () => clearTimeout(timer);
   b.addEventListener('pointerdown', (e) => { long = false; x0 = e.clientX; y0 = e.clientY; clearTimeout(timer); timer = setTimeout(() => { long = true; smpMenu(sm, b); }, 480); });
   b.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - x0) > 8 || Math.abs(e.clientY - y0) > 8) cancel(); });
@@ -2187,18 +2240,36 @@ async function dupSample(sm) {
     if (ab) await idbOp('readwrite', st => st.put(ab.slice(0), id));
     SMP.set(id, e);
     const i = S.samples.findIndex(x => x.id === sm.id);
-    S.samples.splice(i + 1, 0, { id, name: sm.name.replace(/(\.\w+)?$/, ' (copia)$1'), dur: sm.dur });
-    save(); renderSamples(); flash('Sample duplicado');
+    S.samples.splice(i + 1, 0, { id, name: sm.name.replace(/(\.\w+)?$/, ' (copia)$1'), dur: sm.dur, ed: sm.ed ? Object.assign({}, sm.ed) : undefined });
+    prepare(S.samples[i + 1]); save(); renderSamples(); flash('Sample duplicado');
   } catch (err) { flash('No se pudo duplicar'); }
 }
-function editSample(sm) {                                // por ahora solo visual: los controles no modifican el audio
-  const e = SMP.get(sm.id), cv = h('canvas', { class: 'sedit', width: 480, height: 110 });
-  if (e) { const x = cv.getContext('2d'); x.fillStyle = '#3fb27f'; e.peaks.forEach((v, i) => { const hh = Math.max(1, v * 100); x.fillRect(i * 480 / e.peaks.length, 55 - hh / 2, 480 / e.peaks.length - 0.5, hh); }); }
-  const kn = (l, o) => knob(l, Object.assign({ min: 0, max: 1, value: 0.5, def: 0.5, fmt: pct, onChange: () => {} }, o));
-  sheet('Editar · ' + sm.name, h('div', { class: 'box' },
-    h('div', { class: 'tag' }, 'Solo visual: todavía no modifica el audio'), cv,
-    h('div', { class: 'krow' }, kn('Volumen', { value: 0.8, def: 0.8 }), kn('Pan', { min: -1, max: 1, value: 0, def: 0, fmt: panF }), kn('Pitch', { min: -12, max: 12, value: 0, def: 0, fmt: (v) => Math.round(v) + ' st', step: 1 }),
-      kn('Inicio', { value: 0, def: 0 }), kn('Fin', { value: 1, def: 1 }))));
+function editSample(sm) {
+  const e = SMP.get(sm.id), d = edOf(sm), cv = h('canvas', { class: 'sedit', width: 480, height: 110 }), st = h('div', { class: 'tag' }, '');
+  const draw = () => {
+    const x = cv.getContext('2d'); x.clearRect(0, 0, 480, 110);
+    if (e) { x.fillStyle = '#3fb27f'; e.peaks.forEach((v, i) => { const hh = Math.max(1, v * 100); x.fillRect(i * 480 / e.peaks.length, 55 - hh / 2, 480 / e.peaks.length - 0.5, hh); }); }
+    x.fillStyle = '#0009'; x.fillRect(0, 0, d.start * 480, 110); x.fillRect(d.end * 480, 0, 480, 110);
+    x.fillStyle = '#ffa534'; x.fillRect(d.start * 480, 0, 2, 110); x.fillRect(d.end * 480 - 2, 0, 2, 110);
+  };
+  let tm = 0;
+  const changed = (redo) => {
+    draw(); refreshClips(); save(); renderSamples();
+    st.textContent = d.mode === 'resample' ? 'Duración: ' + effDur(sm).toFixed(2) + ' s' : 'Procesando…';
+    clearTimeout(tm);
+    tm = setTimeout(async () => { await prepare(sm); st.textContent = 'Listo · ' + effDur(sm).toFixed(2) + ' s'; }, redo ? 350 : 0);
+  };
+  const MODES = [['resample', 'Resample'], ['stretch', 'Stretch'], ['pro', 'Stretch Pro']];
+  const mb = MODES.map(([id, l]) => h('button', { class: 'rchip' + (d.mode === id ? ' on' : ''), onclick: () => { d.mode = id; mb.forEach((b, k) => b.classList.toggle('on', MODES[k][0] === id)); changed(false); } }, l));
+  const kn = (l, o, key, conv) => knob(l, Object.assign({ onChange: (v) => { d[key] = key === 'start' ? Math.min(v, d.end - 0.02) : key === 'end' ? Math.max(v, d.start + 0.02) : v; changed(true); } }, o));
+  const hint = h('small', { class: 'shint' }, 'Resample: el tiempo y el tono cambian juntos. Stretch / Stretch Pro: cambian el tiempo sin tocar el tono (Pro es más fiel).');
+  draw(); st.textContent = 'Duración: ' + effDur(sm).toFixed(2) + ' s';
+  sheet('Editar · ' + sm.name, h('div', { class: 'box' }, cv, st, h('div', { class: 'mxh' }, mb), hint,
+    h('div', { class: 'krow' },
+      kn('Volumen', { min: 0, max: 1, value: d.vol, def: 0.8, fmt: pct }, 'vol'), kn('Pan', { min: -1, max: 1, value: d.pan, def: 0, fmt: panF }, 'pan'),
+      kn('Pitch', { min: -24, max: 24, value: d.pitch, def: 0, fmt: (v) => (v > 0 ? '+' : '') + Math.round(v) + ' st', step: 1 }, 'pitch'),
+      kn('Tiempo', { min: -2, max: 2, value: d.st, def: 0, fmt: (v) => '×' + Math.pow(2, v).toFixed(2) }, 'st'),
+      kn('Inicio', { min: 0, max: 0.98, value: d.start, def: 0, fmt: pct }, 'start'), kn('Fin', { min: 0.02, max: 1, value: d.end, def: 1, fmt: pct }, 'end'))));
 }
 function startSmpDrag(e, sm, grip) {
   e.preventDefault(); grip.setPointerCapture(e.pointerId);
@@ -2245,7 +2316,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__daw = { FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__daw = { prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {
