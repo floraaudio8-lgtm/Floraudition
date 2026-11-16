@@ -1425,9 +1425,11 @@ function openRoll(ch) {
   const bHandT = h('button', { class: 'rtool', 'aria-label': 'Mano', html: ICON_HAND });
   const pick = (t) => { tool = t; bPencil.classList.toggle('on', t === 'pencil'); bErase.classList.toggle('on', t === 'erase'); bSelT.classList.toggle('on', t === 'select'); bHandT.classList.toggle('on', t === 'hand'); wrap.style.cursor = t === 'hand' ? 'grab' : ''; setHint(); };
   bPencil.onclick = () => pick('pencil'); bErase.onclick = () => pick('erase'); bSelT.onclick = () => pick('select'); bHandT.onclick = () => pick('hand');
+  const bVel = h('button', { class: 'rchip on', 'aria-label': 'Mostrar u ocultar velocidad', onclick: () => { S.ui.rollVel = S.ui.rollVel === false; applyRoll(); save(); } }, 'Vel');
+  const bRow3 = h('button', { class: 'rchip on', 'aria-label': 'Mostrar u ocultar acciones de selección', onclick: () => { S.ui.rollRow3 = S.ui.rollRow3 === false; applyRoll(); save(); } }, 'Acciones');
   const bHelp = h('button', { class: 'rchip', 'aria-label': 'Mostrar ayuda', onclick: () => { S.ui.rollHint = true; applyRoll(); save(); } }, '?');
   const bSlide = h('button', { class: 'rchip', onclick: () => { slide = !slide; bSlide.classList.toggle('on', slide); setHint(); } }, '↗ SLIDE');
-  const bar = h('div', { class: 'rbar' }, bPencil, bErase, bSelT, bHandT, bSlide, bHelp,
+  const bar = h('div', { class: 'rbar' }, bPencil, bErase, bSelT, bHandT, bSlide, bVel, bRow3, bHelp,
     h('button', { style: 'margin-left:auto', onclick: async () => {
       if (await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pushUndo(); pat.notes[ch.id] = []; sel.clear(); fit(); save(); updSel(); }
     } }, 'Limpiar'));
@@ -1502,14 +1504,18 @@ function openRoll(ch) {
     selBtns.forEach(b => { b.disabled = !!b.dataset.needs && !sel.size; });
   }
   updScale();
-  const bar2 = h('div', { class: 'rbar rbar2' }, bChord, bScale, bScSnap, snapSel, bUndo, bRedo, selBtns);
-  const ropts = h('div', { class: 'ropts' }, bar, bar2, hint);
+  const bar2 = h('div', { class: 'rbar rbar2' }, bChord, bScale, bScSnap, snapSel, bUndo, bRedo);
+  const bar3 = h('div', { class: 'rbar rbar2' }, selBtns);
+  const ropts = h('div', { class: 'ropts' }, bar, bar2, bar3, hint);
   function applyRoll() {
     ropts.style.display = S.ui.roll === false ? 'none' : '';
+    bar3.style.display = S.ui.rollRow3 === false ? 'none' : '';
+    bRow3.classList.toggle('on', S.ui.rollRow3 !== false);
+    vlane.style.display = S.ui.rollVel === false ? 'none' : '';
+    bVel.classList.toggle('on', S.ui.rollVel !== false);
     hint.style.display = S.ui.rollHint === false ? 'none' : '';
     bHelp.style.display = S.ui.rollHint === false ? '' : 'none';
   }
-  applyRoll();
   const bOpts = optsButton(() => S.ui.roll !== false, () => { S.ui.roll = S.ui.roll === false; applyRoll(); }, 'Mostrar u ocultar herramientas');
   /* barras para moverse por el pattern: arriba y abajo (tiempo) y a la derecha (notas) */
   const mkBar = (vert) => {
@@ -1581,6 +1587,7 @@ function openRoll(ch) {
   vlane.addEventListener('pointerup', () => { vdrag = false; save(); });
   wrap.addEventListener('scroll', () => { vlane.scrollLeft = wrap.scrollLeft; }, { passive: true });
   const _d1 = draw; draw = function () { _d1(); drawVel(); };
+  applyRoll();
   const mid = h('div', { class: 'rmid' }, wrap, bars[1].bar);
   const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, ropts, mid, vlane, bars[0].bar);
   sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: () => { stopAuto(); document.removeEventListener('keydown', onKey); renderRack(); refreshClips(); }, actions: [bOpts] });

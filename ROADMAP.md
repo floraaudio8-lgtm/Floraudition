@@ -60,3 +60,4 @@ Pendiente, en este orden sugerido:
 - [x] Panel de Samples a la derecha de la playlist (botón ♪): cargar audio (wav/mp3/ogg…), lista, tocar = preview, arrastrar ⠿ a la playlist = clip de audio (suena en modo SONG, toque en el clip lo borra). Los audios se guardan en IndexedDB (no van dentro del .FEP). Pendiente: mover/recortar clips, volumen/pan por clip, samples dentro del .FEP.
 - [x] Firma fija (app/flora-debug.jks) y versionCode = número de build: cada APK se instala encima del anterior. La primera vez hay que desinstalar la versión vieja (otra firma); exportar proyectos antes.
 - [x] ★ Demo (panel Archivos): proyecto demo incluido en la app (www/demo.js) y descarga del SoundFont. El catálogo en línea (catalog.json en la rama main) se puede editar sin recompilar la app: kind sf2/fep/file, url (acepta Drive), file.
+- [x] Piano roll: botones separados 'Vel' (oculta el carril de velocidad) y 'Acciones' (oculta la tercera fila: copiar, quantize, etc.); se recuerdan.
