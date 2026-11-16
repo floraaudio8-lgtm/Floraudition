@@ -11,7 +11,10 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.database.Cursor;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.util.Base64;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -29,6 +32,7 @@ public class MainActivity extends Activity {
 
     private static final int REQ_FILE = 7;
     private static final int REQ_SAVE = 8;
+    private static final int REQ_ROOT = 9;
     private byte[] pendingSave;
     private String incomingName;
     private byte[] incomingBytes;
@@ -108,6 +112,130 @@ public class MainActivity extends Activity {
             }
         }, "AndroidIncoming");
 
+        // Carpeta de trabajo del usuario (Storage Access Framework): elegir/crear, listar, crear carpetas, leer y escribir
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void pickRoot() {
+                runOnUiThread(() -> {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+                    try {
+                        startActivityForResult(i, REQ_ROOT);
+                    } catch (Exception e) {
+                        Toast.makeText(MainActivity.this, "No se pudo abrir el selector de carpetas", Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+
+            /** {"id":..., "name":...} de la carpeta elegida, o "" si no hay (o se perdió el permiso) */
+            @JavascriptInterface
+            public String getRoot() {
+                Uri tree = rootTree();
+                if (tree == null) return "";
+                try {
+                    String id = DocumentsContract.getTreeDocumentId(tree);
+                    String name = docName(tree, id);
+                    if (name == null) return "";
+                    JSONObject o = new JSONObject();
+                    o.put("id", id);
+                    o.put("name", name);
+                    return o.toString();
+                } catch (Exception e) {
+                    return "";
+                }
+            }
+
+            /** JSON [{id,name,dir,size}] de una carpeta, o "ERR" */
+            @JavascriptInterface
+            public String listDir(String docId) {
+                Uri tree = rootTree();
+                if (tree == null) return "ERR";
+                JSONArray arr = new JSONArray();
+                Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId);
+                try (Cursor c = getContentResolver().query(kids, new String[]{
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE}, null, null, null)) {
+                    if (c == null) return "ERR";
+                    while (c.moveToNext()) {
+                        JSONObject o = new JSONObject();
+                        o.put("id", c.getString(0));
+                        o.put("name", c.getString(1));
+                        o.put("dir", DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2)));
+                        o.put("size", c.isNull(3) ? 0 : c.getLong(3));
+                        arr.put(o);
+                    }
+                    return arr.toString();
+                } catch (Exception e) {
+                    return "ERR";
+                }
+            }
+
+            /** devuelve el id de la carpeta creada (o la existente), o "" */
+            @JavascriptInterface
+            public String createFolder(String parentId, String name) {
+                Uri tree = rootTree();
+                if (tree == null) return "";
+                try {
+                    String ex = findChild(tree, parentId, name);
+                    if (ex != null) return ex;
+                    Uri n = DocumentsContract.createDocument(getContentResolver(),
+                            DocumentsContract.buildDocumentUriUsingTree(tree, parentId),
+                            DocumentsContract.Document.MIME_TYPE_DIR, name);
+                    return n == null ? "" : DocumentsContract.getDocumentId(n);
+                } catch (Exception e) {
+                    return "";
+                }
+            }
+
+            /** crea o reemplaza un archivo; devuelve su id o "" */
+            @JavascriptInterface
+            public String writeFile(String parentId, String name, String base64) {
+                Uri tree = rootTree();
+                if (tree == null) return "";
+                try {
+                    byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                    String id = findChild(tree, parentId, name);
+                    Uri target;
+                    if (id != null) {
+                        target = DocumentsContract.buildDocumentUriUsingTree(tree, id);
+                    } else {
+                        target = DocumentsContract.createDocument(getContentResolver(),
+                                DocumentsContract.buildDocumentUriUsingTree(tree, parentId), "application/octet-stream", name);
+                        if (target == null) return "";
+                    }
+                    try (OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
+                        if (out == null) return "";
+                        out.write(bytes);
+                    }
+                    return DocumentsContract.getDocumentId(target);
+                } catch (Exception e) {
+                    return "";
+                }
+            }
+
+            /** contenido en base64, o "" */
+            @JavascriptInterface
+            public String readFile(String docId) {
+                Uri tree = rootTree();
+                if (tree == null) return "";
+                try (InputStream in = getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, docId))) {
+                    if (in == null) return "";
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16384];
+                    int n, total = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        total += n;
+                        if (total > 64 * 1024 * 1024) return "";
+                        out.write(buf, 0, n);
+                    }
+                    return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+                } catch (Exception e) {
+                    return "";
+                }
+            }
+        }, "AndroidFiles");
+
         web.setWebChromeClient(new WebChromeClient() {
             // Selector de archivos para cargar .sf2
             @Override
@@ -134,6 +262,28 @@ public class MainActivity extends Activity {
         } else {
             web.restoreState(state);
         }
+    }
+
+    private Uri rootTree() {
+        String s = getSharedPreferences("flora", MODE_PRIVATE).getString("root", null);
+        return s == null ? null : Uri.parse(s);
+    }
+
+    private String docName(Uri tree, String docId) {
+        try (Cursor c = getContentResolver().query(DocumentsContract.buildDocumentUriUsingTree(tree, docId),
+                new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private String findChild(Uri tree, String parentId, String name) {
+        Uri kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId);
+        try (Cursor c = getContentResolver().query(kids, new String[]{
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (c != null) while (c.moveToNext()) if (name.equals(c.getString(1))) return c.getString(0);
+        } catch (Exception ignored) { }
+        return null;
     }
 
     @Override
@@ -183,6 +333,18 @@ public class MainActivity extends Activity {
                 }
                 chooser.onReceiveValue(result);
                 chooser = null;
+            }
+            return;
+        }
+        if (requestCode == REQ_ROOT) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                Uri u = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(u,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                } catch (Exception ignored) { }
+                getSharedPreferences("flora", MODE_PRIVATE).edit().putString("root", u.toString()).apply();
+                web.evaluateJavascript("window.onRootPicked&&window.onRootPicked()", null);
             }
             return;
         }

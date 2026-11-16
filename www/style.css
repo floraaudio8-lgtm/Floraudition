@@ -400,3 +400,17 @@ button:disabled{box-shadow:none}
 .bendrow{display:flex;align-items:center;gap:12px}
 .bendwheel{flex:1;height:34px;accent-color:#ffa534;touch-action:none}
 .bendtxt{width:64px;text-align:right;font:700 14px "Courier New",monospace;color:#ffa534}
+
+/* Archivos: carpeta de trabajo */
+.fempty{padding:18px 14px;color:#aab4be;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
+.fempty b{color:#e1e7ec}.fempty p{margin:0;font-size:13px}
+.fcrumbs{display:flex;flex-wrap:wrap;gap:4px;padding:8px 8px 0}
+.fcrumb{min-height:30px;padding:0 8px;font-size:12px}.fcrumb.on{color:#ffa534}
+.ftools{display:flex;gap:6px;padding:8px}
+.ftools button{min-height:34px;padding:0 10px;font-size:12px}
+.flist{display:flex;flex-direction:column;padding:0 8px 12px}
+.fitem{display:flex;align-items:center;gap:10px;text-align:left;min-height:44px;margin-top:4px;padding:0 10px}
+.fitem .fic{flex:none}.fitem .fnm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fitem small{color:#aab4be;flex:none}
+.flash{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);background:#12161aee;color:#e1e7ec;border:1px solid #0a0c0e;border-radius:8px;padding:10px 14px;font-size:13px;z-index:60;transition:opacity .35s;max-width:86%}
+.flash.off{opacity:0}

@@ -1601,7 +1601,7 @@ function buildMixer() {
   });
   $$('.mini span', box).forEach(s => s.addEventListener('click', () => s.classList.toggle('on')));
 }
-function buildFiles() {
+function buildFilesDemo() {
   const f = (t) => h('div', { class: 'fi' }, t);
   const d = (t, kids, open) => h('details', open ? { open: '' } : {}, h('summary', {}, t), kids);
   $('#filesBody').append(
@@ -1612,6 +1612,66 @@ function buildFiles() {
     d('📁 SoundFonts', [f('GeneralUser GS.sf2'), f('Piano.sf2')]),
     d('📁 Base de datos de plugins', [d('Generadores', [f('SF2 Player'), f('3x Osc')]), d('Efectos', [f('Reverb'), f('Delay'), f('Ecualizador')])]));
 }
+
+/* =============== Archivos: carpeta de trabajo real (solo en la app de Android) =============== */
+const FS = () => window.AndroidFiles || null;
+let fsRoot = null, fsPath = [];                       // carpeta elegida y ruta actual [{id,name}]
+function fsLoadRoot() {
+  const f = FS(); if (!f) return null;
+  let r = null; try { const t = f.getRoot(); r = t ? JSON.parse(t) : null; } catch (e) { r = null; }
+  fsRoot = r;
+  if (!r) fsPath = []; else if (!fsPath.length || fsPath[0].id !== r.id) fsPath = [r];
+  return r;
+}
+function fsList(id) {
+  try { const t = FS().listDir(id); return t === 'ERR' ? null : JSON.parse(t).sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name)); }
+  catch (e) { return null; }
+}
+function flash(msg) {
+  const el = h('div', { class: 'flash' }, msg); $('#overlay').append(el);
+  setTimeout(() => el.classList.add('off'), 2000); setTimeout(() => el.remove(), 2400);
+}
+const fmtSize = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+function b64ToText(b64) { const bin = atob(b64); return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))); }
+function renderFiles() {
+  const box = $('#filesBody'); if (!box) return;
+  box.innerHTML = '';
+  if (!FS()) { buildFilesDemo(); return; }
+  fsLoadRoot();
+  if (!fsRoot) {
+    box.append(h('div', { class: 'fempty' },
+      h('b', {}, 'Elegí una carpeta para Flora Ensamble'),
+      h('p', {}, 'Ahí van a quedar tus proyectos y archivos. En el selector podés crear una carpeta nueva.'),
+      h('button', { class: 'addbtn', onclick: () => FS().pickRoot() }, '📁 Elegir o crear carpeta')));
+    return;
+  }
+  const cur = fsPath[fsPath.length - 1];
+  box.append(
+    h('div', { class: 'fcrumbs' }, fsPath.map((p, i) => h('button', { class: 'fcrumb' + (i === fsPath.length - 1 ? ' on' : ''),
+      onclick: () => { fsPath = fsPath.slice(0, i + 1); renderFiles(); } }, i === 0 ? '📁 ' + p.name : p.name))),
+    h('div', { class: 'ftools' },
+      h('button', { onclick: async () => {
+        const name = await dialog({ title: 'Nueva carpeta', input: true, value: '', ok: 'Crear' });
+        if (!name || !name.trim()) return;
+        const id = FS().createFolder(cur.id, name.trim().replace(/[\\/:*?"<>|]+/g, ''));
+        id ? renderFiles() : flash('No se pudo crear la carpeta');
+      } }, '＋ Carpeta'),
+      h('button', { onclick: renderFiles }, '⟳'),
+      h('button', { onclick: () => FS().pickRoot() }, 'Cambiar carpeta')));
+  const list = fsList(cur.id);
+  if (!list) { box.append(h('div', { class: 'fempty' }, h('p', {}, 'No se pudo leer la carpeta. Probá elegirla de nuevo.'))); return; }
+  if (!list.length) box.append(h('div', { class: 'fempty' }, h('p', {}, 'Carpeta vacía.')));
+  box.append(h('div', { class: 'flist' }, list.map(it => {
+    const ext = (it.name.split('.').pop() || '').toLowerCase();
+    const icon = it.dir ? '📁' : ext === 'fep' ? '🎼' : ext === 'sf2' ? '🎹' : ext === 'wav' || ext === 'mp3' || ext === 'ogg' ? '🔊' : '📄';
+    return h('button', { class: 'fitem', onclick: () => {
+      if (it.dir) { fsPath.push({ id: it.id, name: it.name }); renderFiles(); }
+      else if (ext === 'fep') { const t = FS().readFile(it.id); t ? importProject(b64ToText(t), it.name) : flash('No se pudo leer el archivo'); }
+    } }, h('span', { class: 'fic' }, icon), h('span', { class: 'fnm' }, it.name), h('small', {}, it.dir ? '' : fmtSize(it.size)));
+  })));
+}
+function buildFiles() { renderFiles(); }
+window.onRootPicked = () => { S.ui.rootAsked = 2; save(); fsPath = []; renderFiles(); if (fsRoot) flash('Carpeta lista: ' + fsRoot.name); };
 
 /* =============== panel lateral (deslizar) =============== */
 const drawer = $('#drawer');
@@ -1626,6 +1686,7 @@ function setPanel(p) {
   curPanel = p;
   $$('#rail button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
   $$('.panel').forEach(el => el.classList.toggle('show', el.id === 'pn-' + p));
+  if (p === 'files' && FS()) renderFiles();
 }
 $$('#rail button').forEach(b => b.onclick = () => setPanel(curPanel === b.dataset.p ? null : b.dataset.p));
 $$('.pclose').forEach(b => b.onclick = () => setPanel(null));
@@ -1708,6 +1769,12 @@ function saveProject() {
   const json = JSON.stringify({ fep: 1, app: 'Flora Ensamble', saved: new Date().toISOString(), project: JSON.parse(stateJson()) }, null, 1);
   const name = projectFileName();
   const bytes = new TextEncoder().encode(json);
+  if (FS() && fsLoadRoot()) {                                         // carpeta de trabajo elegida: se guarda directo ahí
+    let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    const dir = fsPath[fsPath.length - 1];
+    if (FS().writeFile(dir.id, name, btoa(bin))) { flash('Guardado en «' + dir.name + '»'); if (curPanel === 'files') renderFiles(); return; }
+    flash('No se pudo guardar en la carpeta; elegí dónde guardarlo');
+  }
   if (window.AndroidBridge && AndroidBridge.saveFile) {            // app Android: selector de guardado del sistema
     let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
     AndroidBridge.saveFile(name, btoa(bin));
@@ -1749,6 +1816,12 @@ window.checkIncoming = () => {
   importProject(new TextDecoder().decode(bytes), name);
 };
 setTimeout(() => window.checkIncoming(), 400);
+setTimeout(async () => {                                            // primer inicio: elegir/crear la carpeta de trabajo
+  if (!FS() || fsLoadRoot() || S.ui.rootAsked === 2) return;
+  const ok = await dialog({ title: 'Carpeta de Flora Ensamble', ok: 'Elegir carpeta', cancel: 'Más tarde',
+    text: 'Elegí o creá una carpeta donde van a guardarse tus proyectos y archivos. En el selector podés crear una carpeta nueva.' });
+  if (ok) FS().pickRoot();
+}, 900);
 $('#btnFile').addEventListener('click', () => {
   const sh = sheet('File', h('div', { class: 'fmenu' },
     h('button', { onclick: () => { openProject(); sh.close(); } },

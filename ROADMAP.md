@@ -28,6 +28,11 @@ Pendiente, en este orden sugerido:
 - [ ] Loop/selección de reproducción, reproducir desde el cursor, ghost notes de otros canales, nombres de nota en las notas.
 - [ ] Rango C0–B10 (numeración C5=60 → 0..131).
 
+## Archivos / carpeta de trabajo
+- [x] Al iniciar pide elegir o crear una carpeta (selector del sistema, permiso persistente). La sección Archivos lista y navega esa carpeta, crea carpetas, abre .FEP; FILE → Guardar escribe en la carpeta actual. Solo probado con un simulador en navegador; falta probar en teléfono real.
+- [ ] Carpetas y proyectos por defecto (el usuario los va a pedir): estructura inicial dentro de la carpeta elegida (ej. Proyectos, Samples, SoundFonts) y un proyecto de ejemplo.
+- [ ] Cargar .sf2 desde la carpeta de trabajo, reproducir/previsualizar audio, renombrar/borrar archivos.
+
 ## Plugins nativos (decisión del usuario: reemplazan a los "mini VST", que se quitaron en build-21; siguen en el historial de git)
 - [x] Flora Violin (plugin propio incluido en la app): modelado físico por guía de ondas en AudioWorklet, foto del violín con punto por nota, rueda de bend, Pitch ±48 st, rango de bend hasta 48 st, vibrato, legato/portamento, cuerpo. El AudioWorklet no carga desde file:// (WebView de Android), por eso usa un motor de compatibilidad (ScriptProcessorNode) automático. Mejor opción futura: servir los assets con WebViewAssetLoader (https) o pasar el DSP a C++/NDK. Falta probarlo en teléfono real.
 - [ ] Flora Violin, mejoras: cuerdas separadas (G D A E) y polifonía, cambios de dirección del arco, pizzicato/col legno, trémolo, sordina, imagen propia elegible para cada plugin.

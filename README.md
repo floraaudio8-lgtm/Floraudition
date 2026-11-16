@@ -39,3 +39,6 @@ Por línea de comandos: `./gradlew assembleDebug` → `app/build/outputs/apk/deb
 
 ## Aspecto
 Tema inspirado en FL Studio: grises azulados con relieve, tempo en pantalla LCD naranja, color propio por canal (botón y notas) y clips con cabecera en la playlist.
+
+## Carpeta de trabajo
+Al primer inicio la app pide elegir o crear una carpeta; la sección Archivos muestra y administra su contenido, y FILE → Guardar escribe ahí los proyectos .FEP.
