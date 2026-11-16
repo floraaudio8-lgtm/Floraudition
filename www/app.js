@@ -51,9 +51,11 @@ S.channels.forEach(c => {
   else { p.a = 0; p.d = 0; p.s = 0; p.r = 0; }   // el SF2 vuelve a su envolvente original
 });
 let saveT;
+const usedTracks = () => { let m = 0; S.playlist.forEach((r, t) => { if (r.some(Boolean)) m = t + 1; }); return m; };
+const stateJson = () => JSON.stringify(Object.assign({}, S, { playlist: S.playlist.slice(0, Math.max(TRACKS, usedTracks())) }));
 function save() {
   clearTimeout(saveT);
-  saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }, 400);
+  saveT = setTimeout(() => { try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }, 400);
 }
 
 const MAXBARS = 128;                       // tope práctico de compases por pattern
@@ -563,19 +565,41 @@ const LABW = 72, RULH = 26;
 function plTemplate() {
   const g = $('#pgrid'); if (!g) return;
   g.style.gridTemplateColumns = `${LABW}px repeat(${BARS},${CELLW}px)`;
-  g.style.gridTemplateRows = `${RULH}px repeat(${TRACKS},${ROWH}px)`;
-  layoutClips(); paintPlayhead();
+  g.style.gridTemplateRows = `${RULH}px repeat(${S.playlist.length},${ROWH}px)`;
+  layoutClips(); paintPlayhead(); ensureTracks();
+}
+/* Pistas sin límite práctico: la lista crece sola al desplazarte hacia abajo (como en FL Studio). */
+const MAXTRACKS = 1000;
+function trackCells(t) {
+  const out = [h('div', { class: 'tlabel' }, 'Pista ' + (t + 1))];
+  for (let b = 0; b < BARS; b++) out.push(h('div', { class: 'cell' + (b % 4 === 0 ? ' b4' : '') + (b % 2 ? ' alt' : ''), 'data-t': t, 'data-b': b }));
+  return out;
+}
+function addTracks(n) {
+  const g = $('#pgrid'); if (!g) return false;
+  const add = Math.min(n, MAXTRACKS - S.playlist.length); if (add <= 0) return false;
+  const ph = $('#playhead');
+  for (let i = 0; i < add; i++) {
+    S.playlist.push(Array(BARS).fill(0));
+    for (const el of trackCells(S.playlist.length - 1)) g.insertBefore(el, ph);
+  }
+  g.style.gridTemplateRows = `${RULH}px repeat(${S.playlist.length},${ROWH}px)`;
+  return true;
+}
+function ensureTracks() {                                           // siempre hay pistas de sobra bajo lo que se ve
+  const r = $('#playlist'); if (!r || !$('#pgrid')) return;
+  for (let guard = 0; guard < 60; guard++) {
+    const need = Math.ceil((r.scrollTop + r.clientHeight - RULH) / ROWH) + 4;
+    if (S.playlist.length >= need || !addTracks(Math.max(4, need - S.playlist.length))) break;
+  }
 }
 function buildPlaylist() {
   const root = $('#playlist'); root.innerHTML = '';
   const grid = h('div', { class: 'pgrid', id: 'pgrid',
-    style: `grid-template-columns:${LABW}px repeat(${BARS},${CELLW}px);grid-template-rows:${RULH}px repeat(${TRACKS},${ROWH}px)` });
+    style: `grid-template-columns:${LABW}px repeat(${BARS},${CELLW}px);grid-template-rows:${RULH}px repeat(${S.playlist.length},${ROWH}px)` });
   grid.append(h('div', { class: 'corner' }));
   for (let b = 0; b < BARS; b++) grid.append(h('div', { class: 'ruler' + (b % 4 === 0 ? ' b4' : '') }, String(b + 1)));
-  for (let t = 0; t < TRACKS; t++) {
-    grid.append(h('div', { class: 'tlabel' }, 'Pista ' + (t + 1)));
-    for (let b = 0; b < BARS; b++) grid.append(h('div', { class: 'cell' + (b % 4 === 0 ? ' b4' : '') + (b % 2 ? ' alt' : ''), 'data-t': t, 'data-b': b }));
-  }
+  for (let t = 0; t < S.playlist.length; t++) grid.append(...trackCells(t));
   grid.append(h('div', { class: 'playhead', id: 'playhead' }));
   grid.addEventListener('click', (e) => {
     const c = e.target.closest('.cell'); if (!c) return;
@@ -590,6 +614,7 @@ function buildPlaylist() {
   });
   root.append(grid);
   refreshClips();
+  ensureTracks();
 }
 // Resumen de un pattern para dibujar su vista previa: todas las notas de todos los canales
 function patSummary(pid) {
@@ -602,7 +627,7 @@ function patSummary(pid) {
 function refreshClips() {
   const g = $('#pgrid'); if (!g) return;
   $$('.clip', g).forEach(e => e.remove());
-  for (let t = 0; t < TRACKS; t++) for (let b = 0; b < BARS; b++) {
+  for (let t = 0; t < S.playlist.length; t++) for (let b = 0; b < BARS; b++) {
     const pid = S.playlist[t][b], sm = pid && patSummary(pid);
     if (!sm) continue;
     const total = sm.bars * STEPS, range = Math.max(sm.hi - sm.lo, 11) + 1;
@@ -1658,6 +1683,8 @@ function frame(now) {
 
 /* =============== inicio =============== */
 buildPlaylist(); buildMixer(); buildFiles();
+$('#playlist').addEventListener('scroll', ensureTracks, { passive: true });
+window.addEventListener('resize', ensureTracks);
 touchNav($('#playlist'), {
   getZ: () => ({ x: CELLW, y: ROWH }),
   setZ: (x, y) => { CELLW = x; ROWH = y; plTemplate(); },
@@ -1667,7 +1694,7 @@ touchNav($('#playlist'), {
 renderPatSel(); renderRack(); setBpm(S.bpm); paintMode(); syncTransport(); applyTop();
 S.channels.filter(c => c.type === 'sf2').forEach(c => useDefaultSf(c).catch(() => {}));
 requestAnimationFrame(frame);
-function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
 window.__daw = { S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
@@ -1678,7 +1705,7 @@ function projectFileName() {
   return 'Flora Ensamble - ' + n + '.FEP';
 }
 function saveProject() {
-  const json = JSON.stringify({ fep: 1, app: 'Flora Ensamble', saved: new Date().toISOString(), project: S }, null, 1);
+  const json = JSON.stringify({ fep: 1, app: 'Flora Ensamble', saved: new Date().toISOString(), project: JSON.parse(stateJson()) }, null, 1);
   const name = projectFileName();
   const bytes = new TextEncoder().encode(json);
   if (window.AndroidBridge && AndroidBridge.saveFile) {            // app Android: selector de guardado del sistema

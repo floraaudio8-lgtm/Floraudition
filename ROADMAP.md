@@ -39,7 +39,8 @@ Pendiente, en este orden sugerido:
 - [ ] Piano roll de C0 a B10 (numeración C5=60 → 0..131; MIDI llega a 127, definir cómo sonar arriba).
 - [ ] Motor de audio como servicio nativo (latencia/segundo plano) y, más adelante, versión de escritorio con modo servidor para VST de PC.
 - [ ] Cargador de plugins WAM.
-- [ ] Playlist más allá de 32 compases.
+- [x] Pistas de la playlist sin límite práctico (crecen al desplazarse; tope 1000).
+- [ ] Playlist más allá de 32 compases (los compases siguen fijos en 32).
 - [ ] Botón de colapsar en más paneles.
 - [ ] Probar el APK en un teléfono real (hasta ahora solo se probó en navegador).
 
