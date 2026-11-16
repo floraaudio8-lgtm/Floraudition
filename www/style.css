@@ -440,3 +440,14 @@ button:disabled{box-shadow:none}
 .ditem{display:flex;align-items:center;gap:8px;background:#1b2025;border-radius:6px;padding:8px 10px}
 .dtx{flex:1;min-width:0}.dtx b{display:block;font-size:14px}.dtx small{color:#8a95a3;font-size:11px}
 .ditem .addbtn{flex:none;width:auto;padding:8px 12px}
+.mixwrap{display:flex;flex-direction:column;gap:10px;overflow:auto}
+.mixwrap .mixer{flex:none}
+.strip .nm{border:0;background:none;color:inherit;font:inherit;cursor:pointer;position:relative}
+.strip.sel{outline:2px solid #ffa534}
+.strip .dot{color:#ffa534;font-size:8px;display:block;line-height:6px}
+.mxfx{flex:none;background:#2b3138;border:1px solid #14181c;border-radius:8px;padding:8px}
+.mxh{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:13px}
+.slot{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.slot .sn{width:18px;color:#8a95a3;font-size:12px;text-align:center}
+.insel{flex:1;min-width:0;height:36px;background:#1b2025;color:#e6edf3;border:1px solid #0a0c0e;border-radius:6px;padding:0 8px;font-size:13px}
+.insrow{display:flex;align-items:center;gap:8px;margin-top:10px}.insrow label{font-size:12px;color:#8a95a3;width:42px}

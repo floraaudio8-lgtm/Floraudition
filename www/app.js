@@ -26,13 +26,18 @@ const noteName = (n) => NN[n % 12] + Math.floor(n / 12);   // 60 = C5 (convenci�
 
 /* =============== estado =============== */
 const STEPS = 16, TRACKS = 8, BARS = 32, KEY = 'mobile-daw-v1';
+const NINS = 16;
+const mixDefault = () => ({
+  master: { vol: 0.85, fx: [null, null, null, null] },
+  ins: Array.from({ length: NINS }, (_, i) => ({ name: 'Insert ' + (i + 1), vol: 1, pan: 0, mute: false, solo: false, fx: [null, null, null, null] }))
+});
 const defaultState = () => ({
   bpm: 140, mode: 'pat', cur: 1, nextPat: 2, nextCh: 1,
   ui: { top: true, roll: true, rollHint: true, plug: true },
   patterns: { 1: { name: 'Pattern 1', notes: {} } },
   channels: [],
   playlist: Array.from({ length: TRACKS }, () => Array(BARS).fill(0)),
-  samples: [], clips: [], nextSmp: 1
+  samples: [], clips: [], nextSmp: 1, mixer: mixDefault()
 });
 let S = defaultState();
 const SF = new Map();            // chId -> soundfont cargado (no se guarda)
@@ -43,6 +48,8 @@ try {
     if (o && o.patterns && o.playlist && o.patterns[o.cur] && Array.isArray(o.channels)) { S = Object.assign(defaultState(), o); S.ui = Object.assign(defaultState().ui, o.ui || {}); }
   }
 } catch (e) { /* sin almacenamiento */ }
+if (!S.mixer || !S.mixer.master || !Array.isArray(S.mixer.ins)) S.mixer = mixDefault();
+while (S.mixer.ins.length < NINS) S.mixer.ins.push(mixDefault().ins[S.mixer.ins.length]);
 S.channels.forEach((c, i) => { if (c.hue == null) c.hue = [200, 28, 135, 330, 52, 268, 8, 172][i % 8]; });
 S.channels.forEach(c => {
   const p = c.params;
@@ -146,7 +153,7 @@ function removeChannel(ch) {
 }
 
 /* =============== audio =============== */
-let ctx = null, master, analyser, revIn, chorIn, voices = 0;
+let ctx = null, master, masterComp, analyser, revIn, chorIn, voices = 0;
 const CH = {};
 function makeIR(sec) {
   const len = Math.floor(ctx.sampleRate * sec), b = ctx.createBuffer(2, len, ctx.sampleRate);
@@ -164,7 +171,8 @@ function initAudio() {
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -8; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
   analyser = ctx.createAnalyser(); analyser.fftSize = 512;
-  master.connect(comp); comp.connect(ctx.destination); comp.connect(analyser);
+  masterComp = comp; master.connect(comp); comp.connect(ctx.destination); comp.connect(analyser);
+  master.gain.value = S.mixer.master.vol;
   const conv = ctx.createConvolver(); conv.buffer = makeIR(1.8);
   revIn = ctx.createGain(); const revOut = ctx.createGain(); revOut.gain.value = 0.6;
   revIn.connect(conv); conv.connect(revOut); revOut.connect(master);
@@ -178,6 +186,7 @@ function initAudio() {
   chorIn.connect(dl); dl.connect(chOut); chOut.connect(master);
   ctx.resume();
   initWorklet();
+  rewire(0);
 }
 function chNodes(ch) {
   let n = CH[ch.id];
@@ -187,13 +196,15 @@ function chNodes(ch) {
   n.filter = ctx.createBiquadFilter(); n.filter.type = 'lowpass'; n.filter.frequency.value = 20000;
   n.gain = ctx.createGain(); n.pan = ctx.createStereoPanner();
   n.send = ctx.createGain(); n.chor = ctx.createGain();
-  n.in.connect(n.filter); n.filter.connect(n.gain); n.gain.connect(n.pan); n.pan.connect(master);
+  n.in.connect(n.filter); n.filter.connect(n.gain); n.gain.connect(n.pan); n.pan.connect(destFor(ch));
   n.gain.connect(n.send); n.send.connect(revIn);
   n.gain.connect(n.chor); n.chor.connect(chorIn);
   CH[ch.id] = n;
   applyChannel(ch);
   return n;
 }
+const destFor = (ch) => (ch.insert > 0 && ch.insert <= NINS ? mixNodes(ch.insert).in : master);
+function routeChannel(ch) { const n = CH[ch.id]; if (!n) return; try { n.pan.disconnect(); } catch (e) {} n.pan.connect(destFor(ch)); }
 function applyChannel(ch) {
   if (!ctx) return;
   const n = CH[ch.id]; if (!n) return;
@@ -434,7 +445,7 @@ function applyTop() {
 $('#topToggle').onclick = () => { S.ui.top = S.ui.top === false; applyTop(); save(); };
 const bpmEl = $('#bpm');
 function setBpm(v) {
-  S.bpm = clamp(Math.round((parseFloat(v) || 140) * 10) / 10, 40, 300);
+  S.bpm = clamp(Math.round((parseFloat(v) || 140) * 10) / 10, 40, 300); if (typeof fxLive !== 'undefined') fxLive.forEach(f => f.retune && f.retune());
   bpmEl.value = S.bpm.toFixed(3); save(); if (S.clips && S.clips.length && $('#pgrid')) refreshClips();
 }
 bpmEl.addEventListener('change', () => setBpm(bpmEl.value));
@@ -761,8 +772,18 @@ const fmtMs = (v) => Math.round(v) + ' ms';
 const fmtSf = (v) => (v < 1 ? 'SF2' : '+' + Math.round(v) + ' ms');   // 0 = valor del soundfont
 const pct = (v) => Math.round(v * 100) + '%';
 const panF = (v) => (Math.abs(v) < 0.02 ? 'C' : (v < 0 ? 'L' : 'R') + Math.round(Math.abs(v) * 100));
+function insertSelect(ch) {
+  const sel = h('select', { class: 'insel', 'aria-label': 'Insert del mixer', onchange: (e) => { ch.insert = +e.target.value; routeChannel(ch); save(); if (curPanel === 'mixer') buildMixer(); } },
+    h('option', { value: 0 }, 'Master (sin insert)'),
+    S.mixer.ins.map((x, i) => h('option', { value: i + 1 }, x.name)));
+  sel.value = String(ch.insert || 0);
+  return h('div', { class: 'insrow' }, h('label', {}, 'Insert'), sel);
+}
 function commonKnobs(ch) {
   const p = ch.params, ap = () => { applyChannel(ch); save(); };
+  return h('div', {}, commonKnobs0(ch, p, ap), insertSelect(ch));
+}
+function commonKnobs0(ch, p, ap) {
   return h('div', { class: 'krow' },
     knob('Vol', { min: 0, max: 1, value: p.vol, def: 0.8, fmt: pct, onChange: v => { p.vol = v; ap(); } }),
     knob('Pan', { min: -1, max: 1, value: p.pan, def: 0, fmt: panF, onChange: v => { p.pan = v; ap(); } }),
@@ -1651,33 +1672,7 @@ $('#rackAdd').onclick = () => {
 };
 
 /* =============== Mixer y Archivos (solo visual) =============== */
-function buildMixer() {
-  const box = $('#mixerBody');
-  const names = ['Master', 'Insert 1', 'Insert 2', 'Insert 3', 'Insert 4', 'Insert 5', 'Insert 6', 'Insert 7', 'Send'];
-  names.forEach((nm, i) => {
-    const y = i === 0 ? 18 : 30 + (i * 7) % 24;
-    const fader = h('div', { class: 'fader', style: `--y:${y}%` }, h('i'));
-    const meter = h('div', { class: 'meter', style: '--l:0%' }, h('i'));
-    if (i === 0) meter.id = 'mMeter';
-    let drag = false;
-    const move = (e) => {
-      const r = fader.getBoundingClientRect();
-      const pcy = clamp((e.clientY - r.top) / r.height * 100, 4, 96);
-      fader.style.setProperty('--y', pcy + '%');
-      db.textContent = pcy < 25 ? '+' + ((25 - pcy) / 4).toFixed(1) : '-' + ((pcy - 25) / 71 * 60).toFixed(1);
-    };
-    fader.addEventListener('pointerdown', (e) => { drag = true; fader.setPointerCapture(e.pointerId); move(e); });
-    fader.addEventListener('pointermove', (e) => { if (drag) move(e); });
-    fader.addEventListener('pointerup', () => { drag = false; });
-    const db = h('div', { class: 'db' }, i === 0 ? '0.0' : '-6.0');
-    box.append(h('div', { class: 'strip' + (i === 0 ? ' master' : '') },
-      h('div', { class: 'nm' }, nm),
-      knob('Pan', { min: -1, max: 1, value: 0, def: 0, fmt: panF, onChange() {} }),
-      h('div', { class: 'fwrap' }, meter, fader), db,
-      h('div', { class: 'mini' }, h('span', {}, 'M'), h('span', {}, 'S'))));
-  });
-  $$('.mini span', box).forEach(s => s.addEventListener('click', () => s.classList.toggle('on')));
-}
+function buildMixer() { renderMixer(); }
 function buildFilesDemo() {
   const f = (t) => h('div', { class: 'fi' }, t);
   const d = (t, kids, open) => h('details', open ? { open: '' } : {}, h('summary', {}, t), kids);
@@ -1873,6 +1868,9 @@ function frame(now) {
       uiPos.step = q[0].step; uiPos.bar = q[0].bar; paintPlayhead();
     }
   }
+  if (ctx && drawerOpen && curPanel === 'mixer') for (const k in MIXN) { const n = MIXN[k]; if (!n.an) continue;
+    n.an.getByteTimeDomainData(n.buf); let mx = 0; for (let q = 0; q < n.buf.length; q += 2) mx = Math.max(mx, Math.abs(n.buf[q] - 128));
+    const m = document.querySelector('.meter[data-i="' + k + '"]'); if (m) m.style.setProperty('--l', Math.min(100, mx / 128 * 130) + '%'); }
   if (analyser && drawerOpen && curPanel === 'mixer') {
     analyser.getByteTimeDomainData(lvl);
     let mx = 0; for (let i = 0; i < lvl.length; i++) mx = Math.max(mx, Math.abs(lvl[i] - 128));
@@ -1880,6 +1878,171 @@ function frame(now) {
   }
   updateCpu(now);
   requestAnimationFrame(frame);
+}
+
+/* =============== mixer: inserts, efectos Flora Delay y Flora Reverb =============== */
+const MIXN = {};                                         // 0 = master, 1..NINS = inserts
+const fxLive = new Set();
+const fmtHz = (v) => (v >= 1000 ? (v / 1000).toFixed(1) + ' kHz' : Math.round(v) + ' Hz');
+const fmtDb = (g) => (g < 0.002 ? '-∞' : (20 * Math.log10(g)).toFixed(1));
+const g2u = (g) => Math.sqrt(Math.max(0, g) / 1.4), u2g = (u) => (u < 0.02 ? 0 : 1.4 * u * u);
+function makeIR2(size, diff, decay) {
+  const sr = ctx.sampleRate, len = Math.floor(sr * (0.2 + size * 3.3)), b = ctx.createBuffer(2, len, sr), k = 8 - 6 * decay, dens = 0.04 + 0.96 * diff;
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c);
+    for (let i = 0; i < len; i++) d[i] = Math.random() < dens ? (Math.random() * 2 - 1) * Math.exp(-i / len * k * 1.5) : 0;
+  }
+  return b;
+}
+const FXTYPES = {
+  delay: {
+    label: 'Flora Delay',
+    params: [['time', 'Delay', 1, 16, 3, (v) => Math.round(v) + '/16', 1, 1], ['fb', 'Feedback', 0, 0.95, 0.4, pct, 1, 0],
+      ['cut', 'Cutoff', 200, 20000, 6000, fmtHz, 3, 0], ['stereo', 'Stereo', 0, 1, 0.7, pct, 1, 0], ['mix', 'Mix', 0, 1, 0.35, pct, 1, 0]],
+    make(P) {
+      const i = ctx.createGain(), o = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain();
+      const dl = ctx.createDelay(5), dr = ctx.createDelay(5), fl = ctx.createBiquadFilter(), fr = ctx.createBiquadFilter();
+      const gl = ctx.createGain(), gr = ctx.createGain(), pl = ctx.createStereoPanner(), pr = ctx.createStereoPanner();
+      fl.type = fr.type = 'lowpass';
+      i.connect(dry); dry.connect(o); i.connect(dl); dl.connect(fl); fl.connect(pl); pl.connect(wet); fl.connect(gl); gl.connect(dr);
+      dr.connect(fr); fr.connect(pr); pr.connect(wet); fr.connect(gr); gr.connect(dl); wet.connect(o);
+      const all = [i, o, dry, wet, dl, dr, fl, fr, gl, gr, pl, pr];
+      const inst = {
+        in: i, out: o,
+        retune() { const t = ctx.currentTime, d = clamp(P.time * stepDur(), 0.001, 4.9);
+          dl.delayTime.setTargetAtTime(d, t, 0.02); dr.delayTime.setTargetAtTime(d, t, 0.02);
+          gl.gain.setTargetAtTime(P.fb, t, 0.02); gr.gain.setTargetAtTime(P.fb, t, 0.02);
+          fl.frequency.setTargetAtTime(P.cut, t, 0.02); fr.frequency.setTargetAtTime(P.cut, t, 0.02);
+          pl.pan.setTargetAtTime(-P.stereo, t, 0.02); pr.pan.setTargetAtTime(P.stereo, t, 0.02); wet.gain.setTargetAtTime(P.mix, t, 0.02); },
+        set(id, v) { P[id] = v; inst.retune(); },
+        dispose() { fxLive.delete(inst); all.forEach(n => { try { n.disconnect(); } catch (e) {} }); }
+      };
+      fxLive.add(inst); inst.retune(); return inst;
+    }
+  },
+  reverb: {
+    label: 'Flora Reverb',
+    params: [['low', 'Low cut', 20, 1000, 20, fmtHz, 3, 0], ['high', 'High cut', 1000, 20000, 10000, fmtHz, 2, 0], ['pre', 'Predelay', 0, 200, 10, (v) => Math.round(v) + ' ms', 1, 0],
+      ['size', 'Size', 0, 1, 0.55, pct, 1, 0], ['diff', 'Diffusion', 0, 1, 0.8, pct, 1, 0], ['decay', 'Decay', 0, 1, 0.5, pct, 1, 0], ['mix', 'Mix', 0, 1, 0.3, pct, 1, 0]],
+    make(P) {
+      const i = ctx.createGain(), o = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain();
+      const hp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter(), pd = ctx.createDelay(0.5), cv = ctx.createConvolver();
+      hp.type = 'highpass'; lp.type = 'lowpass';
+      i.connect(dry); dry.connect(o); i.connect(hp); hp.connect(lp); lp.connect(pd); pd.connect(cv); cv.connect(wet); wet.connect(o);
+      const all = [i, o, dry, wet, hp, lp, pd, cv];
+      let irT = 0, irKey = '';
+      const inst = {
+        in: i, out: o,
+        retune() { const t = ctx.currentTime;
+          dry.gain.setTargetAtTime(1 - P.mix * 0.5, t, 0.02); wet.gain.setTargetAtTime(P.mix * 1.2, t, 0.02);
+          hp.frequency.setTargetAtTime(P.low, t, 0.02); lp.frequency.setTargetAtTime(P.high, t, 0.02); pd.delayTime.setTargetAtTime(P.pre / 1000, t, 0.02);
+          const key = [P.size, P.diff, P.decay].join('|');
+          if (key !== irKey) { irKey = key; clearTimeout(irT); irT = setTimeout(() => { try { cv.buffer = makeIR2(P.size, P.diff, P.decay); } catch (e) {} }, cv.buffer ? 150 : 0); } },
+        set(id, v) { P[id] = v; inst.retune(); },
+        dispose() { clearTimeout(irT); fxLive.delete(inst); all.forEach(n => { try { n.disconnect(); } catch (e) {} }); }
+      };
+      fxLive.add(inst); inst.retune(); return inst;
+    }
+  }
+};
+const mixCfg = (i) => (i === 0 ? S.mixer.master : S.mixer.ins[i - 1]);
+function mixNodes(i) {
+  if (MIXN[i]) return MIXN[i];
+  const n = MIXN[i] = { fx: [] };
+  if (i === 0) { n.in = master; }
+  else {
+    n.in = ctx.createGain(); n.fader = ctx.createGain(); n.pan = ctx.createStereoPanner();
+    n.an = ctx.createAnalyser(); n.an.fftSize = 256; n.buf = new Uint8Array(n.an.fftSize);
+    n.fader.connect(n.pan); n.pan.connect(master); n.pan.connect(n.an);
+    rewire(i);
+  }
+  return n;
+}
+function rewire(i) {                                      // arma la cadena de efectos de un insert (o del master)
+  if (!ctx) return;
+  const n = i === 0 ? (MIXN[0] || (MIXN[0] = { fx: [], in: master })) : mixNodes(i), cfg = mixCfg(i), dst = i === 0 ? masterComp : n.fader;
+  try { n.in.disconnect(); } catch (e) {}
+  cfg.fx.forEach((s, k) => {
+    const cur = n.fx[k];
+    if (cur && (!s || cur.type !== s.type)) { cur.inst.dispose(); n.fx[k] = null; }
+    if (s && !n.fx[k]) n.fx[k] = { type: s.type, inst: FXTYPES[s.type].make(s.p) };
+  });
+  let prev = n.in;
+  cfg.fx.forEach((s, k) => { if (s && s.on && n.fx[k]) { prev.connect(n.fx[k].inst.in); prev = n.fx[k].inst.out; } });
+  prev.connect(dst);
+  applyInsert(i);
+}
+function applyInsert(i) {
+  if (!ctx) return;
+  const cfg = mixCfg(i), t = ctx.currentTime;
+  if (i === 0) { master.gain.setTargetAtTime(cfg.vol, t, 0.01); return; }
+  const n = MIXN[i]; if (!n) return;
+  const anySolo = S.mixer.ins.some(x => x.solo);
+  n.fader.gain.setTargetAtTime(cfg.mute || (anySolo && !cfg.solo) ? 0 : cfg.vol, t, 0.01);
+  n.pan.pan.setTargetAtTime(cfg.pan, t, 0.01);
+}
+const applyAllInserts = () => { for (let i = 1; i <= NINS; i++) applyInsert(i); };
+let mixSel = 0;
+function renderMixer() {
+  const box = $('#mixerBody'); if (!box) return;
+  box.innerHTML = '';
+  const used = new Set(S.channels.map(c => c.insert || 0));
+  for (let i = 0; i <= NINS; i++) {
+    const cfg = mixCfg(i);
+    const u0 = g2u(cfg.vol), fader = h('div', { class: 'fader', style: `--y:${98 - u0 * 96}%` }, h('i'));
+    const meter = h('div', { class: 'meter', 'data-i': i, style: '--l:0%' }, h('i'));
+    if (i === 0) meter.id = 'mMeter';
+    const db = h('div', { class: 'db' }, fmtDb(cfg.vol));
+    let drag = false;
+    const move = (e) => {
+      const r = fader.getBoundingClientRect(), pcy = clamp((e.clientY - r.top) / r.height * 100, 2, 98), u = (98 - pcy) / 96;
+      cfg.vol = Math.round(u2g(u) * 1000) / 1000; fader.style.setProperty('--y', pcy + '%'); db.textContent = fmtDb(cfg.vol); applyInsert(i);
+    };
+    fader.addEventListener('pointerdown', (e) => { drag = true; fader.setPointerCapture(e.pointerId); move(e); });
+    fader.addEventListener('pointermove', (e) => { if (drag) move(e); });
+    fader.addEventListener('pointerup', () => { drag = false; save(); });
+    fader.addEventListener('dblclick', () => { cfg.vol = i === 0 ? 0.85 : 1; applyInsert(i); save(); renderMixer(); });
+    const nm = h('button', { class: 'nm', onclick: () => { mixSel = i; renderMixer(); } }, i === 0 ? 'Master' : cfg.name, used.has(i) && i ? h('b', { class: 'dot' }, '●') : '');
+    const kids = [nm];
+    if (i > 0) kids.push(knob('Pan', { min: -1, max: 1, value: cfg.pan, def: 0, fmt: panF, onChange: v => { cfg.pan = v; applyInsert(i); save(); } }));
+    else kids.push(h('div', { style: 'height:58px' }));
+    kids.push(h('div', { class: 'fwrap' }, meter, fader), db);
+    if (i > 0) {
+      const mb = h('span', { class: cfg.mute ? 'on' : '', onclick: () => { cfg.mute = !cfg.mute; mb.classList.toggle('on', cfg.mute); applyAllInserts(); save(); } }, 'M');
+      const sb = h('span', { class: cfg.solo ? 'on' : '', onclick: () => { cfg.solo = !cfg.solo; applyAllInserts(); save(); renderMixer(); } }, 'S');
+      kids.push(h('div', { class: 'mini' }, mb, sb));
+    }
+    box.append(h('div', { class: 'strip' + (i === 0 ? ' master' : '') + (mixSel === i ? ' sel' : '') }, kids));
+  }
+  renderMixFx();
+}
+function renderMixFx() {
+  const box = $('#mixFx'); if (!box) return;
+  box.innerHTML = '';
+  const cfg = mixCfg(mixSel), title = mixSel === 0 ? 'Master' : cfg.name;
+  box.append(h('div', { class: 'mxh' }, h('b', {}, 'Efectos · ' + title),
+    mixSel > 0 ? h('button', { class: 'rchip', onclick: async () => { const v = await dialog({ title: 'Nombre del insert', input: true, value: cfg.name, ok: 'Guardar' }); if (v && v.trim()) { cfg.name = v.trim().slice(0, 14); save(); renderMixer(); } } }, '✎ Nombre') : ''));
+  cfg.fx.forEach((s, k) => {
+    const sel = h('select', { class: 'insel', 'aria-label': 'Efecto ' + (k + 1), onchange: (e) => {
+      const ty = e.target.value;
+      cfg.fx[k] = ty ? { type: ty, on: true, p: Object.fromEntries(FXTYPES[ty].params.map(q => [q[0], q[4]])) } : null;
+      rewire(mixSel); save(); renderMixFx();
+    } }, h('option', { value: '' }, '— Vacío —'), Object.entries(FXTYPES).map(([id, f]) => h('option', { value: id }, f.label)));
+    sel.value = s ? s.type : '';
+    const row = h('div', { class: 'slot' }, h('span', { class: 'sn' }, String(k + 1)), sel);
+    if (s) {
+      const pw = h('button', { class: 'rchip' + (s.on ? ' on' : ''), 'aria-label': 'Activar efecto', onclick: () => { s.on = !s.on; rewire(mixSel); save(); pw.classList.toggle('on', s.on); } }, '⏻');
+      row.append(pw, h('button', { class: 'rchip', onclick: () => openFx(mixSel, k) }, 'Editar'));
+    }
+    box.append(row);
+  });
+}
+function openFx(i, k) {
+  const cfg = mixCfg(i), s = cfg.fx[k]; if (!s) return;
+  const def = FXTYPES[s.type], row = h('div', { class: 'krow' });
+  for (const [id, label, min, max, d, fmt, curve, step] of def.params)
+    row.append(knob(label, { min, max, value: s.p[id], def: d, fmt, curve, step, onChange: v => { s.p[id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(id, v); save(); } }));
+  sheet(def.label + ' · ' + (i === 0 ? 'Master' : cfg.name), h('div', { class: 'box' }, row));
 }
 
 /* =============== samples (panel derecho) =============== */
@@ -1974,7 +2137,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__daw = { openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__daw = { rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {

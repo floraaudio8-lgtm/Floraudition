@@ -61,3 +61,4 @@ Pendiente, en este orden sugerido:
 - [x] Firma fija (app/flora-debug.jks) y versionCode = número de build: cada APK se instala encima del anterior. La primera vez hay que desinstalar la versión vieja (otra firma); exportar proyectos antes.
 - [x] ★ Demo (panel Archivos): proyecto demo incluido en la app (www/demo.js) y descarga del SoundFont. El catálogo en línea (catalog.json en la rama main) se puede editar sin recompilar la app: kind sf2/fep/file, url (acepta Drive), file.
 - [x] Piano roll: botones separados 'Vel' (oculta el carril de velocidad) y 'Acciones' (oculta la tercera fila: copiar, quantize, etc.); se recuerdan.
+- [x] Mixer real: Master + 16 inserts (volumen, pan, M/S, medidor), 4 slots de efectos por insert y en el master: Flora Delay (sync al tempo, ping-pong) y Flora Reverb. Cada canal elige su Insert en la sección CANAL de la ventana del plugin. Pendiente: sends entre inserts, más efectos (EQ, compresor, chorus), más de 16 inserts, automatización.
