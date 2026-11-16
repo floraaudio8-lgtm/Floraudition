@@ -68,7 +68,8 @@ const HUES = [200, 28, 135, 330, 52, 268, 8, 172];   // color de cada canal
 
 const PLUGINS = {
   sf2: { label: 'SF2 Player', cls: 'sf2', desc: 'Instrumentos desde archivos .sf2 (SoundFont)' },
-  osc3: { label: '3x Osc', cls: 'osc3', desc: 'Sintetizador de 3 osciladores con FM y envolvente' }
+  osc3: { label: '3x Osc', cls: 'osc3', desc: 'Sintetizador de 3 osciladores con FM y envolvente' },
+  violin: { label: 'Flora Violin', cls: 'violin', desc: 'Violín por modelado físico: arco, vibrato, legato y bend' }
 };
 if (S.channels.some(c => !PLUGINS[c.type])) {                 // proyectos con plugins que ya no existen
   const gone = new Set(S.channels.filter(c => !PLUGINS[c.type]).map(c => c.id));
@@ -77,6 +78,7 @@ if (S.channels.some(c => !PLUGINS[c.type])) {                 // proyectos con p
 }
 const WAVES = ['sine', 'triangle', 'sawtooth', 'square'];
 function defParams(type) {
+  if (type === 'violin') return violinParams();
   if (type === 'osc3') return {
     vol: 0.8, pan: 0, rev: 0, chor: 0, env: 2, a: 5, d: 250, s: 600, r: 250,
     osc: [
@@ -134,6 +136,7 @@ function removeChannel(ch) {
   S.channels = S.channels.filter(c => c !== ch);
   for (const p of Object.values(S.patterns)) delete p.notes[ch.id];
   SF.delete(ch.id);
+  if (VIO[ch.id]) { try { VIO[ch.id].disconnect(); } catch (e) {} delete VIO[ch.id]; }
   const n = CH[ch.id];
   if (n) { try { n.pan.disconnect(); n.send.disconnect(); n.chor.disconnect(); } catch (e) {} delete CH[ch.id]; }
   save(); renderRack();
@@ -171,6 +174,7 @@ function initAudio() {
   const chOut = ctx.createGain(); chOut.gain.value = 0.7;
   chorIn.connect(dl); dl.connect(chOut); chOut.connect(master);
   ctx.resume();
+  initWorklet();
 }
 function chNodes(ch) {
   let n = CH[ch.id];
@@ -324,6 +328,8 @@ function playSf2(ch, note, t, dur, vel) {
 function trigger(ch, note, t, dur, vel = 0.8) {
   if (!ctx) return null;
   chNodes(ch);
+  if (ch.onNote) ch.onNote(note, t, dur);
+  if (ch.type === 'violin') return playViolin(ch, note, t, dur, vel);
   return (ch.type === 'osc3' ? play3x(ch, note, t, dur, vel) : playSf2(ch, note, t, dur, vel)) || null;
 }
 function preview(ch, note) { initAudio(); trigger(ch, note, ctx.currentTime + 0.005, 0.4, 0.8); }
@@ -854,13 +860,227 @@ function buildSf2(ch) {
   return root;
 }
 function openPlugin(ch) {
-  const root = ch.type === 'osc3' ? build3x(ch) : buildSf2(ch);
+  const root = ch.type === 'osc3' ? build3x(ch) : ch.type === 'violin' ? buildViolin(ch) : buildSf2(ch);
   $$('.box', root).forEach(b => { if ($('.krow', b)) b.classList.add('opt'); });
   const apply = () => root.classList.toggle('nopts', S.ui.plug === false);
   apply();
   const btn = optsButton(() => S.ui.plug !== false, () => { S.ui.plug = S.ui.plug === false; apply(); }, 'Mostrar u ocultar controles');
   sheet(ch.name, root,
     { onClose: renderRack, actions: [btn] });
+}
+
+/* =====================================================================
+   Flora Violin: violín monofónico por modelado físico (guía de ondas con
+   fricción de arco). El DSP corre en un AudioWorklet; la ventana muestra
+   la foto del violín y un punto donde cae cada nota.
+   ===================================================================== */
+const FLORA_WORKLET = `
+class FloraViolinDsp {
+  constructor(sr) {
+    this.sr = sr;
+    this.N = 4096;
+    this.nb = new Float32Array(this.N);   // línea hacia la cejuela
+    this.bb = new Float32Array(this.N);   // línea hacia el puente
+    this.w = 0;
+    // parámetros (se sobreescriben desde param())
+    this.bow = 0.5; this.speed = 0.6; this.pos = 0.13; this.bright = 0.6; this.noise = 0.1;
+    this.attack = 60; this.release = 150; this.vibDepth = 25; this.vibRate = 5.5; this.vibDelay = 350;
+    this.glide = 80; this.body = 0.5; this.vol = 0.7; this.tune = 0;
+    this.pitch = 0; this.bend = 0; this.bendRange = 2;      // transposición (st), rueda de bend (-1..1) y su rango (st, sin límite fijo)
+    this.gate = false; this.cur = -1; this.vel = 0.8;
+    this.f = 440; this.tf = 440; this.env = 0; this.t = 0; this.ph = 0; this.lp = 0; this.idle = true;
+    this.rand = 12345;
+    // resonancias del cuerpo (filtros pasa-banda)
+    this.res = [[275, 7, 1.0], [460, 6, 0.8], [700, 5, 0.6], [1100, 4, 0.5], [2800, 3, 0.5]].map(([fc, q, g]) => {
+      const w0 = 2 * Math.PI * fc / sr, al = Math.sin(w0) / (2 * q), a0 = 1 + al;
+      return { b0: al / a0, b2: -al / a0, a1: -2 * Math.cos(w0) / a0, a2: (1 - al) / a0, x1: 0, x2: 0, y1: 0, y2: 0, g };
+    });
+  }
+  param(id, v) { this[id] = v; }
+  hz(note) { return 440 * Math.pow(2, (note - 69) / 12); }
+  noteOn(note, vel) {
+    this.vel = vel; this.cur = note; this.tf = this.hz(note); this.gate = true;
+    if (this.env > 0.05 && !this.idle) return;       // legato: se mantiene el arco y la cuerda, solo cambia la altura
+    this.f = this.tf; this.t = 0; this.ph = 0;
+    if (this.idle) { this.nb.fill(0); this.bb.fill(0); this.lp = 0; }
+    this.idle = false;
+  }
+  noteOff(note) { if (note === this.cur) this.gate = false; }
+  slideTo(note) { this.cur = note; this.tf = this.hz(note); }
+  rd(buf, d) {                                       // lectura con retardo fraccionario
+    const p = this.w - d, i = Math.floor(p), fr = p - i, N = this.N;
+    return buf[(i + N * 4) % N] * (1 - fr) + buf[(i + 1 + N * 4) % N] * fr;
+  }
+  process(L, R, s, e) {
+    if (this.idle) return;
+    const sr = this.sr, N = this.N;
+    const kA = 1 - Math.exp(-1 / Math.max(1, this.attack * 0.001 * sr * 0.35));
+    const kR = 1 - Math.exp(-1 / Math.max(1, this.release * 0.001 * sr * 0.35));
+    const kG = this.glide < 1 ? 1 : 1 - Math.exp(-1 / (this.glide * 0.001 * sr * 0.35));
+    const c = 0.25 + 0.7 * this.bright, comp = (1 - c) / c;       // filtro de pérdidas y su retardo de fase
+    const slope = 5 - 4 * this.bow;
+    const bowV = (0.15 + 0.85 * this.speed) * (0.45 + 0.55 * this.vel);
+    const wob = this.vibDelay * 0.001 * sr, ramp = 0.3 * sr;
+    let peak = 0;
+    for (let n = s; n < e; n++) {
+      this.f += (this.tf - this.f) * kG;
+      // vibrato (aparece tras el retardo) y afinación fina
+      this.t++;
+      const vd = Math.min(1, Math.max(0, (this.t - wob) / ramp));
+      this.ph += 2 * Math.PI * this.vibRate / sr; if (this.ph > 6.2831853) this.ph -= 6.2831853;
+      const cents = this.tune + this.pitch * 100 + this.bend * this.bendRange * 100 + this.vibDepth * vd * Math.sin(this.ph);
+      const fr = this.f * Math.pow(2, cents / 1200);
+      const Ltot = Math.max(8, sr / fr - comp + 0.1);
+      const bD = Math.max(2, Ltot * this.pos), nD = Math.max(2, Ltot - bD);
+      // envolvente del arco
+      if (this.gate) this.env += (1 - this.env) * kA; else this.env -= this.env * kR;
+      // línea del puente -> filtro de pérdidas -> reflexión
+      const bo = this.rd(this.bb, bD), no = this.rd(this.nb, nD);
+      this.lp += c * (bo - this.lp);
+      const loss = this.gate ? 0.9985 : 0.97;                       // al soltar, el dedo/arco amortigua
+      const bridgeRefl = -this.lp * loss, nutRefl = -no * 0.9995;
+      const sv = bridgeRefl + nutRefl;
+      this.rand = (this.rand * 1664525 + 1013904223) | 0;
+      const nz = ((this.rand >>> 8) / 8388608 - 1) * this.noise * 0.06;
+      const dv = this.env * bowV + nz * this.env - sv;
+      let tb = Math.abs((dv + 0.001) * slope) + 0.75; tb = Math.pow(tb, -4); if (tb > 1) tb = 1; if (tb < 0.0001) tb = 0.0001;
+      const nv = dv * tb;
+      this.nb[this.w] = bridgeRefl + nv;
+      this.bb[this.w] = nutRefl + nv;
+      this.w = (this.w + 1) % N;
+      let y = this.lp * 2.2, bs = 0;
+      for (const r of this.res) {                                   // cuerpo del violín
+        const o = r.b0 * y + r.b2 * r.x2 - r.a1 * r.y1 - r.a2 * r.y2;
+        r.x2 = r.x1; r.x1 = y; r.y2 = r.y1; r.y1 = o; bs += o * r.g;
+      }
+      y = y * (1 - 0.55 * this.body) + bs * this.body * 2.2;
+      y = Math.tanh(y * 1.6) * this.vol * 0.55;
+      L[n] += y; R[n] += y;
+      const a = Math.abs(y); if (a > peak) peak = a;
+    }
+    if (!this.gate && this.env < 0.001 && peak < 0.0004) this.idle = true;   // fin de la nota: se apaga el motor
+  }
+}
+class FloraHost extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.q = []; this.plug = new FloraViolinDsp(sampleRate);
+    this.port.onmessage = (ev) => {
+      const m = ev.data;
+      if (m.t === 'param') { this.plug.param(m.id, m.v); return; }
+      this.q.push(m); this.q.sort((a, b) => a.time - b.time);
+    };
+  }
+  apply(m) {
+    const p = this.plug;
+    if (m.t === 'on') p.noteOn(m.note, m.vel); else if (m.t === 'off') p.noteOff(m.note); else if (m.t === 'slide') p.slideTo(m.note);
+  }
+  process(inputs, outputs) {
+    const out = outputs[0], L = out[0], R = out[1] || out[0], n = L.length;
+    let pos = 0;
+    while (pos < n) {
+      let next = n;
+      while (this.q.length) {
+        const off = Math.round((this.q[0].time - currentTime) * sampleRate);
+        if (off <= pos) this.apply(this.q.shift()); else { next = Math.min(n, off); break; }
+      }
+      if (next > pos) { this.plug.process(L, R, pos, next); pos = next; }
+    }
+    return true;
+  }
+}
+registerProcessor('flora-violin', FloraHost);`;
+let workletReady = false, workletErr = '';
+const VIO = {};                    // chId -> AudioWorkletNode
+function initWorklet() {
+  if (!ctx.audioWorklet) { workletErr = 'Este dispositivo no soporta AudioWorklet'; return; }
+  const url = URL.createObjectURL(new Blob([FLORA_WORKLET], { type: 'text/javascript' }));
+  ctx.audioWorklet.addModule(url).then(() => { workletReady = true; URL.revokeObjectURL(url); })
+    .catch((e) => { workletErr = 'No se pudo iniciar el motor de audio del plugin: ' + (e && e.message || e); });
+}
+const VIOLIN_PARAMS = [
+  // id, nombre, min, max, def, unidad, curva, paso
+  ['bow', 'Presión arco', 0, 1, 0.5, '%'], ['speed', 'Veloc. arco', 0, 1, 0.6, '%'],
+  ['pos', 'Pos. arco', 0.05, 0.5, 0.13, ''], ['noise', 'Ruido arco', 0, 1, 0.1, '%'],
+  ['bright', 'Brillo', 0, 1, 0.6, '%'], ['body', 'Cuerpo', 0, 1, 0.5, '%'],
+  ['vibDepth', 'Profundidad', 0, 100, 25, 'ct'], ['vibRate', 'Velocidad', 2, 9, 5.5, 'Hz'], ['vibDelay', 'Retardo', 0, 1500, 350, 'ms'],
+  ['attack', 'Ataque', 5, 500, 60, 'ms', 2], ['release', 'Release', 20, 1000, 150, 'ms', 2], ['glide', 'Portamento', 0, 500, 80, 'ms', 2],
+  ['tune', 'Afinación', -50, 50, 0, 'ct'], ['pitch', 'Pitch', -48, 48, 0, 'st', 1, 1], ['bendRange', 'Rango bend', 1, 48, 2, 'st', 1, 1],
+  ['vol', 'Nivel', 0, 1, 0.7, '%']
+].map(([id, name, min, max, def, unit, curve = 1, step = 0]) => ({ id, name, min, max, def, unit, curve, step }));
+function violinParams() {
+  const v = { bend: 0 }; VIOLIN_PARAMS.forEach(q => { v[q.id] = q.def; });
+  return { vol: 0.8, pan: 0, rev: 0.15, chor: 0, v };
+}
+function violinNode(ch) {
+  if (VIO[ch.id]) return VIO[ch.id];
+  if (!workletReady) return null;
+  const node = new AudioWorkletNode(ctx, 'flora-violin', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+  node.connect(chNodes(ch).in);
+  for (const id in ch.params.v) node.port.postMessage({ t: 'param', id, v: ch.params.v[id] });
+  VIO[ch.id] = node;
+  return node;
+}
+function playViolin(ch, note, t, dur, vel) {
+  const node = violinNode(ch);
+  if (!node) return null;
+  node.port.postMessage({ t: 'on', time: t, note, vel });
+  node.port.postMessage({ t: 'off', time: t + dur, note });
+  return { glide: (nn, tt) => { node.port.postMessage({ t: 'slide', time: tt, note: nn }); if (ch.onNote) ch.onNote(nn, tt, 0.4); } };
+}
+/* Posición del punto sobre la foto (coordenadas de la imagen recortada 220x550): cuerda más alta cuya
+   cuerda al aire está por debajo de la nota, y posición del dedo según la longitud de cuerda. */
+const VIO_IMG = { w: 220, h: 550, nutY: 103, bridgeY: 397, open: [55, 62, 69, 76],      // recorte (105,10) de la foto original
+  nutX: [100, 105.5, 111, 116], bridgeX: [95, 104, 113, 122] };
+function violinDot(note) {
+  let s = 0;
+  for (let i = 0; i < 4; i++) if (note >= VIO_IMG.open[i]) s = i;
+  const f = clamp(1 - Math.pow(2, -(note - VIO_IMG.open[s]) / 12), 0.012, 0.93);
+  const x = VIO_IMG.nutX[s] + (VIO_IMG.bridgeX[s] - VIO_IMG.nutX[s]) * f;
+  const y = VIO_IMG.nutY + (VIO_IMG.bridgeY - VIO_IMG.nutY) * f;
+  return { x: x / VIO_IMG.w * 100, y: y / VIO_IMG.h * 100, s, f };
+}
+function buildViolin(ch) {
+  const p = ch.params, V = p.v;
+  const root = h('div', { class: 'plug' });
+  const post = (id, v) => { if (VIO[ch.id]) VIO[ch.id].port.postMessage({ t: 'param', id, v }); };
+  const status = h('div', { class: 'sfst' }, workletErr || '');
+  // --- imagen central con los puntos de nota
+  const dots = h('div', { class: 'vdots' });
+  const img = h('div', { class: 'vimg' }, h('img', { src: 'img/flora-violin.png', alt: 'Violín', draggable: 'false' }), dots);
+  ch.onNote = (note, t, dur) => {
+    const wait = Math.max(0, (t - (ctx ? ctx.currentTime : 0)) * 1000);
+    setTimeout(() => {
+      const d = violinDot(note);
+      const el = h('div', { class: 'vdot', style: `left:${d.x}%;top:${d.y}%` });
+      dots.append(el);
+      setTimeout(() => el.classList.add('off'), Math.max(120, dur * 1000));
+      setTimeout(() => el.remove(), Math.max(120, dur * 1000) + 320);
+    }, wait);
+  };
+  root.append(h('div', { class: 'box vbox' }, h('h4', {}, 'FLORA VIOLIN'), img, status));
+  // --- rueda de bend (vuelve al centro al soltar)
+  const wheel = h('input', { type: 'range', class: 'bendwheel', min: -1, max: 1, step: 0.01, value: 0, 'aria-label': 'Pitch bend' });
+  const bendTxt = h('span', { class: 'bendtxt' }, '0 st');
+  const setBend = (b) => { V.bend = b; post('bend', b); bendTxt.textContent = (b > 0 ? '+' : '') + (b * V.bendRange).toFixed(1).replace(/\.0$/, '') + ' st'; };
+  wheel.addEventListener('input', () => setBend(+wheel.value));
+  const release = () => { wheel.value = 0; setBend(0); };
+  ['pointerup', 'pointercancel', 'touchend', 'mouseup', 'change'].forEach(ev => wheel.addEventListener(ev, release));
+  root.append(h('div', { class: 'box' }, h('h4', {}, 'PITCH BEND'), h('div', { class: 'bendrow' }, wheel, bendTxt)));
+  // --- controles agrupados
+  const fmt = (q) => (v) => q.unit === '%' ? Math.round(((v - q.min) / (q.max - q.min)) * 100) + '%'
+    : String(parseFloat(v.toFixed(Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2))) + (q.unit ? ' ' + q.unit : '');
+  const kn = (id) => { const q = VIOLIN_PARAMS.find(x => x.id === id);
+    return knob(q.name, { min: q.min, max: q.max, curve: q.curve, step: q.step, value: V[id], def: q.def, fmt: fmt(q),
+      onChange: v => { V[id] = v; save(); post(id, v); if (id === 'bendRange') setBend(V.bend); } }); };
+  const group = (title, ids) => root.append(h('div', { class: 'box opt' }, h('h4', {}, title), h('div', { class: 'krow' }, ids.map(kn))));
+  group('ARCO', ['bow', 'speed', 'pos', 'noise']);
+  group('TIMBRE', ['bright', 'body', 'vol']);
+  group('VIBRATO', ['vibDepth', 'vibRate', 'vibDelay']);
+  group('NOTA', ['attack', 'release', 'glide', 'tune', 'pitch', 'bendRange']);
+  root.append(h('div', { class: 'box opt' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
+  root.append(keyboard(ch));
+  return root;
 }
 
 /* =============== piano roll =============== */
@@ -1289,7 +1509,7 @@ function renderRack() {
 $('#rackAdd').onclick = () => {
   const mk = (type) => h('button', { class: 'pitem', onclick: () => { s.close(); openPlugin(addChannel(type)); } },
     h('b', {}, PLUGINS[type].label), h('small', {}, PLUGINS[type].desc));
-  const s = sheet('Agregar plugin', h('div', { class: 'plist' }, mk('sf2'), mk('osc3')));
+  const s = sheet('Agregar plugin', h('div', { class: 'plist' }, mk('sf2'), mk('osc3'), mk('violin')));
 };
 
 /* =============== Mixer y Archivos (solo visual) =============== */

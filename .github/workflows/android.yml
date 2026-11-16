@@ -24,7 +24,7 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           ls -l "$APK"
           unzip -l "$APK" | grep -E "assets/|AndroidManifest|classes.dex"
-          for f in index.html app.js sf2.js style.css; do unzip -l "$APK" | grep -q "assets/$f" || { echo "Falta $f"; exit 1; }; done
+          for f in index.html app.js sf2.js style.css img/flora-violin.png; do unzip -l "$APK" | grep -q "assets/$f" || { echo "Falta $f"; exit 1; }; done
       - uses: actions/upload-artifact@v4
         with:
           name: FloraEnsamble-apk
