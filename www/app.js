@@ -1894,7 +1894,70 @@ function makeIR2(size, diff, decay) {
   }
   return b;
 }
+/* Flora Valve: simulador de amplificador (cadena inspirada en un Fender '65 Deluxe Reverb: preamp 12AX7, tonos Fender,
+   etapa de potencia 6V6, parlante Jensen de 12" y reverb de resorte, con el tremolo "vibrato" del canal). */
+const tubeCurve = (bias, k) => { const n = 4096, c = new Float32Array(n), off = Math.tanh(bias), nrm = 0.85 / (1 + Math.abs(off)); for (let i = 0; i < n; i++) { const x = (i / (n - 1) * 2 - 1) * 4; c[i] = (Math.tanh(k * x + bias) - off) * nrm; } return c; };
+let springIRc = null;
+function springIR() {
+  if (springIRc && springIRc.sampleRate === ctx.sampleRate) return springIRc;
+  const sr = ctx.sampleRate, len = Math.floor(sr * 2.4), b = ctx.createBuffer(2, len, sr);
+  for (let c = 0; c < 2; c++) {
+    const d = b.getChannelData(c);
+    for (let k = 0; k < 60; k++) {                       // "gotas" repetidas del resorte, cada ~33 ms
+      const t0 = k * (0.033 + c * 0.0017) + Math.random() * 0.002, a = Math.exp(-t0 / 0.8) * (k % 2 ? -1 : 1);
+      for (let j = 0, nn = Math.floor(sr * 0.012); j < nn; j++) {
+        const dt = j / sr, i = Math.floor(t0 * sr) + j; if (i >= len) break;
+        d[i] += a * Math.sin(6.2832 * (350 * dt + 0.5 * 110000 * dt * dt)) * Math.exp(-dt / 0.003);
+      }
+    }
+    let z = 0;
+    for (let i = 0; i < len; i++) { z += 0.3 * ((Math.random() * 2 - 1) - z); d[i] += z * 0.25 * Math.exp(-i / sr / 0.75); }
+  }
+  return (springIRc = b);
+}
 const FXTYPES = {
+  valve: {
+    label: 'Flora Valve', skin: 'amp', subtitle: "Fender '65 Deluxe Reverb",
+    params: [['vol', 'Volume', 0, 1, 0.5, (v) => (v * 10).toFixed(1), 1, 0], ['treble', 'Treble', 0, 1, 0.55, (v) => (v * 10).toFixed(1), 1, 0],
+      ['bass', 'Bass', 0, 1, 0.4, (v) => (v * 10).toFixed(1), 1, 0], ['reverb', 'Reverb', 0, 1, 0.25, (v) => (v * 10).toFixed(1), 1, 0],
+      ['speed', 'Speed', 0, 1, 0.4, (v) => (v * 10).toFixed(1), 1, 0], ['intens', 'Intensity', 0, 1, 0, (v) => (v * 10).toFixed(1), 1, 0],
+      ['gain', 'Entrada', 0, 1, 0.35, pct, 1, 0], ['bright', 'Bright', 0, 1, 0, (v) => (v ? 'ON' : 'OFF'), 1, 1], ['mix', 'Mix', 0, 1, 1, pct, 1, 0]],
+    make(P) {
+      const mk = (ty, f, q, g) => { const n = ctx.createBiquadFilter(); n.type = ty; if (f) n.frequency.value = f; if (q != null) n.Q.value = q; if (g != null) n.gain.value = g; return n; };
+      const i = ctx.createGain(), o = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain();
+      const inHp = mk('highpass', 40, 0.7), pre = ctx.createGain(), ws1 = ctx.createWaveShaper(), cHp = mk('highpass', 90, 0.7), lp1 = mk('lowpass', 9000, 0.7);
+      const bright = mk('highshelf', 2200, 0.7, 0), bass = mk('lowshelf', 110, 0.7, 0), mid = mk('peaking', 450, 0.7, -6.5), treb = mk('highshelf', 3200, 0.7, 0);
+      const tsMk = ctx.createGain(), vol = ctx.createGain(), ws2 = ctx.createWaveShaper(), trem = ctx.createGain(), lfo = ctx.createOscillator(), lfoG = ctx.createGain();
+      const pw = ctx.createGain(), ws3 = ctx.createWaveShaper(), dcHp = mk('highpass', 30, 0.7);
+      const cab = [mk('highpass', 80, 0.75), mk('peaking', 110, 1.1, 3.5), mk('peaking', 700, 0.8, -2), mk('peaking', 2400, 0.9, 3), mk('lowpass', 5200, 0.6), mk('lowpass', 6800, 0.6)];
+      const sHp = mk('highpass', 200, 0.7), sLp = mk('lowpass', 3500, 0.7), sPre = ctx.createGain(), sConv = ctx.createConvolver(), sG = ctx.createGain();
+      ws1.curve = tubeCurve(0.25, 1); ws2.curve = tubeCurve(0.12, 1); ws3.curve = tubeCurve(0, 0.8);
+      ws1.oversample = ws2.oversample = ws3.oversample = '4x';
+      tsMk.gain.value = 2.2; pw.gain.value = 0.4; lfo.type = 'sine'; sConv.buffer = springIR(); sPre.gain.value = 0.5;
+      i.connect(dry); dry.connect(o);
+      i.connect(inHp); inHp.connect(pre); pre.connect(ws1); ws1.connect(cHp); cHp.connect(lp1); lp1.connect(bright); bright.connect(bass); bass.connect(mid); mid.connect(treb); treb.connect(tsMk);
+      tsMk.connect(vol);                                          // el reverb se mezcla antes de la etapa de potencia, como en el amp real
+      tsMk.connect(sPre); sPre.connect(sHp); sHp.connect(sLp); sLp.connect(sConv); sConv.connect(sG); sG.connect(vol);
+      vol.connect(ws2); ws2.connect(trem); lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.start();
+      trem.connect(pw); pw.connect(ws3); ws3.connect(dcHp);
+      let prev = dcHp; for (const f of cab) { prev.connect(f); prev = f; }
+      prev.connect(wet); wet.connect(o);
+      const all = [i, o, dry, wet, inHp, pre, ws1, cHp, lp1, bright, bass, mid, treb, tsMk, vol, ws2, trem, lfoG, pw, ws3, dcHp, sHp, sLp, sPre, sConv, sG, ...cab];
+      const inst = {
+        in: i, out: o,
+        retune() { const t = ctx.currentTime, T = 0.02, sp = (a, v) => a.setTargetAtTime(v, t, T);
+          sp(pre.gain, (1 + 24 * P.gain * P.gain) / 4);
+          sp(vol.gain, (0.25 + 2.4 * P.vol * P.vol) / 4);
+          sp(bass.gain, (P.bass - 0.5) * 24); sp(treb.gain, (P.treble - 0.5) * 28); sp(bright.gain, P.bright >= 0.5 ? 6 : 0);
+          sp(sG.gain, P.reverb * 1.4);
+          const depth = P.intens * 0.5; sp(lfo.frequency, 0.5 + P.speed * 9); sp(lfoG.gain, depth * 0.5); sp(trem.gain, 1 - depth * 0.5);
+          sp(wet.gain, P.mix); sp(dry.gain, 1 - P.mix); },
+        set(id, v) { P[id] = v; inst.retune(); },
+        dispose() { fxLive.delete(inst); try { lfo.stop(); } catch (e) {} try { lfo.disconnect(); } catch (e) {} all.forEach(n => { try { n.disconnect(); } catch (e) {} }); }
+      };
+      fxLive.add(inst); inst.retune(); return inst;
+    }
+  },
   delay: {
     label: 'Flora Delay',
     params: [['time', 'Delay', 1, 16, 3, (v) => Math.round(v) + '/16', 1, 1], ['fb', 'Feedback', 0, 0.95, 0.4, pct, 1, 0],
@@ -2042,7 +2105,10 @@ function openFx(i, k) {
   const def = FXTYPES[s.type], row = h('div', { class: 'krow' });
   for (const [id, label, min, max, d, fmt, curve, step] of def.params)
     row.append(knob(label, { min, max, value: s.p[id], def: d, fmt, curve, step, onChange: v => { s.p[id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(id, v); save(); } }));
-  sheet(def.label + ' · ' + (i === 0 ? 'Master' : cfg.name), h('div', { class: 'box' }, row));
+  const body = def.skin === 'amp'
+    ? h('div', { class: 'ampface' }, h('div', { class: 'amphead' }, h('b', {}, 'Flora Valve'), h('small', {}, def.subtitle)), row)
+    : h('div', { class: 'box' }, row);
+  sheet(def.label + ' · ' + (i === 0 ? 'Master' : cfg.name), body);
 }
 
 /* =============== samples (panel derecho) =============== */
@@ -2137,7 +2203,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__daw = { rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__daw = { FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {
