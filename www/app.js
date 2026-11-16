@@ -2149,7 +2149,7 @@ function renderSamples() {
     const grip = h('span', { class: 'sgrip', title: 'Arrastrar a la playlist' }, '⠿');
     grip.addEventListener('pointerdown', (e) => startSmpDrag(e, sm, grip));
     box.append(h('div', { class: 'sitem' }, grip,
-      h('button', { class: 'snm', onclick: () => { const e = SMP.get(sm.id); if (e) { initAudio(); playSampleAt(e.buf, ctx.currentTime + 0.01); } } }, sm.name, h('small', {}, sm.dur.toFixed(2) + ' s')),
+      smpName(sm),
       h('button', { class: 'sdel', 'aria-label': 'Quitar', onclick: async () => {
         if (!await dialog({ title: 'Quitar sample', text: sm.name + ' y sus clips en la playlist.', ok: 'Quitar' })) return;
         S.samples = S.samples.filter(x => x.id !== sm.id); S.clips = S.clips.filter(c => c.sid !== sm.id); SMP.delete(sm.id);
@@ -2157,6 +2157,48 @@ function renderSamples() {
         save(); renderSamples(); refreshClips();
       } }, '✕')));
   }
+}
+function smpName(sm) {                                   // tocar = escuchar; mantener presionado = menú (Duplicar / Editar)
+  let timer = 0, long = false, x0 = 0, y0 = 0;
+  const b = h('button', { class: 'snm', onclick: () => { if (long) { long = false; return; } const e = SMP.get(sm.id); if (e) { initAudio(); playSampleAt(e.buf, ctx.currentTime + 0.01); } } }, sm.name, h('small', {}, sm.dur.toFixed(2) + ' s'));
+  const cancel = () => clearTimeout(timer);
+  b.addEventListener('pointerdown', (e) => { long = false; x0 = e.clientX; y0 = e.clientY; clearTimeout(timer); timer = setTimeout(() => { long = true; smpMenu(sm, b); }, 480); });
+  b.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - x0) > 8 || Math.abs(e.clientY - y0) > 8) cancel(); });
+  b.addEventListener('pointerup', cancel); b.addEventListener('pointercancel', cancel);
+  b.addEventListener('contextmenu', (e) => e.preventDefault());
+  return b;
+}
+function smpMenu(sm, anchor) {
+  document.querySelectorAll('.smenu').forEach(m => m.remove());
+  const r = anchor.getBoundingClientRect();
+  const close = () => { m.remove(); document.removeEventListener('pointerdown', away, true); };
+  const away = (e) => { if (!m.contains(e.target)) close(); };
+  const m = h('div', { class: 'smenu', style: `left:${Math.max(8, r.left)}px;top:${Math.min(innerHeight - 100, r.bottom - 4)}px` },
+    h('button', { onclick: () => { close(); dupSample(sm); } }, '⧉ Duplicar'),
+    h('button', { onclick: () => { close(); editSample(sm); } }, '✎ Editar'));
+  document.body.append(m);
+  setTimeout(() => document.addEventListener('pointerdown', away, true), 0);
+}
+async function dupSample(sm) {
+  const e = SMP.get(sm.id); if (!e) return flash('El sample todavía no se cargó');
+  const id = S.nextSmp++;
+  try {
+    const ab = await idbOp('readonly', st => st.get(sm.id));
+    if (ab) await idbOp('readwrite', st => st.put(ab.slice(0), id));
+    SMP.set(id, e);
+    const i = S.samples.findIndex(x => x.id === sm.id);
+    S.samples.splice(i + 1, 0, { id, name: sm.name.replace(/(\.\w+)?$/, ' (copia)$1'), dur: sm.dur });
+    save(); renderSamples(); flash('Sample duplicado');
+  } catch (err) { flash('No se pudo duplicar'); }
+}
+function editSample(sm) {                                // por ahora solo visual: los controles no modifican el audio
+  const e = SMP.get(sm.id), cv = h('canvas', { class: 'sedit', width: 480, height: 110 });
+  if (e) { const x = cv.getContext('2d'); x.fillStyle = '#3fb27f'; e.peaks.forEach((v, i) => { const hh = Math.max(1, v * 100); x.fillRect(i * 480 / e.peaks.length, 55 - hh / 2, 480 / e.peaks.length - 0.5, hh); }); }
+  const kn = (l, o) => knob(l, Object.assign({ min: 0, max: 1, value: 0.5, def: 0.5, fmt: pct, onChange: () => {} }, o));
+  sheet('Editar · ' + sm.name, h('div', { class: 'box' },
+    h('div', { class: 'tag' }, 'Solo visual: todavía no modifica el audio'), cv,
+    h('div', { class: 'krow' }, kn('Volumen', { value: 0.8, def: 0.8 }), kn('Pan', { min: -1, max: 1, value: 0, def: 0, fmt: panF }), kn('Pitch', { min: -12, max: 12, value: 0, def: 0, fmt: (v) => Math.round(v) + ' st', step: 1 }),
+      kn('Inicio', { value: 0, def: 0 }), kn('Fin', { value: 1, def: 1 }))));
 }
 function startSmpDrag(e, sm, grip) {
   e.preventDefault(); grip.setPointerCapture(e.pointerId);

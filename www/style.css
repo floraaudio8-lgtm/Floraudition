@@ -454,3 +454,7 @@ button:disabled{box-shadow:none}
 .ampface{background:linear-gradient(#1b1714,#0f0c0a);border:3px solid #2a241f;border-radius:10px;padding:10px 8px 14px;box-shadow:inset 0 0 0 2px #0006}
 .amphead{display:flex;align-items:baseline;justify-content:space-between;background:linear-gradient(#cfd3d6,#9aa1a7);color:#17110c;border-radius:5px;padding:6px 10px;margin-bottom:12px;box-shadow:inset 0 1px 0 #fff8}
 .amphead b{font-family:Georgia,serif;font-style:italic;font-size:18px}.amphead small{font-size:11px;letter-spacing:.04em}
+.smenu{position:fixed;z-index:1000;background:#2e353d;border:1px solid #0a0c0e;border-radius:8px;box-shadow:0 6px 18px #000a;overflow:hidden;min-width:150px}
+.smenu button{display:block;width:100%;text-align:left;background:none;border:0;color:#e6edf3;font-size:14px;padding:12px 14px}
+.smenu button+button{border-top:1px solid #1b2025}
+.sedit{width:100%;height:80px;background:#12161b;border-radius:6px;margin:8px 0}
