@@ -32,6 +32,7 @@
       <select id="patSel" aria-label="Pattern"></select>
       <button id="patNew">+ Pattern</button>
       <button id="patRename" class="ibtn" aria-label="Renombrar pattern">✎</button>
+      <button id="btnSamples" class="ibtn" aria-label="Samples" title="Samples">♪</button>
       <button id="btnHand" class="ibtn" aria-label="Herramienta mano" title="Mano: arrastrar para desplazarse">✋</button>
     </div>
     <div class="row3"><button id="topToggle" aria-label="Mostrar u ocultar opciones" title="Mostrar u ocultar opciones">▴</button></div>
@@ -44,6 +45,12 @@
     <div id="edge"></div>
     <div id="grip"></div>
     <div id="scrim"></div>
+
+    <aside id="samples" aria-label="Samples">
+      <div class="sphead"><b>Samples</b><button class="ibtn" id="smpClose" aria-label="Cerrar">›</button></div>
+      <div id="smpList" class="splist"></div>
+      <div class="spfoot"><button id="smpAdd" class="addbtn">＋ Cargar sample</button><input id="smpFile" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a" multiple hidden></div>
+    </aside>
 
     <aside id="drawer">
       <nav id="rail">
