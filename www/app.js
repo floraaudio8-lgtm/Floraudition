@@ -1022,7 +1022,7 @@ class FloraViolinDsp {
         r.x2 = r.x1; r.x1 = y; r.y2 = r.y1; r.y1 = o; bs += o * r.g;
       }
       y = y * (1 - 0.55 * this.body) + bs * this.body * 2.2;
-      y = Math.tanh(y * 1.6) * this.vol * 0.55;
+      y = Math.tanh(y * this.vol * 0.22);               // nivel lineal (sin saturar); tanh solo como limitador de seguridad
       L[n] += y; R[n] += y;
       const a = Math.abs(y); if (a > peak) peak = a;
     }
