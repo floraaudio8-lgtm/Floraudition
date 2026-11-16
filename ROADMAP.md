@@ -52,3 +52,5 @@ Pendiente, en este orden sugerido:
 ## Comandos útiles
 - Servir local: `cd www && python3 -m http.server 8765`
 - Compilar: push a `main` → Actions → Release `build-N` (`FloraEnsamble.apk`).
+
+- [x] Files: botón ⬇ Descargar (URL directa → carpeta SoundFonts del work folder) y tocar un .sf2 lo carga en el primer SF2 Player. Permiso INTERNET agregado. Sin probar en teléfono real.

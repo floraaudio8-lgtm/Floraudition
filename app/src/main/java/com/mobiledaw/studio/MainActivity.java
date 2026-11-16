@@ -26,6 +26,8 @@ import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 /** Contenedor nativo: muestra la interfaz y el motor de audio (carpeta www) en un WebView a pantalla completa. */
 public class MainActivity extends Activity {
@@ -212,6 +214,36 @@ public class MainActivity extends Activity {
                 } catch (Exception e) {
                     return "";
                 }
+            }
+
+            /** descarga url a la carpeta parentId (en segundo plano); avisa con window.onDownloaded(ok,msg) */
+            @JavascriptInterface
+            public void downloadFile(final String url, final String parentId, final String name) {
+                new Thread(() -> {
+                    String msg = "";
+                    boolean ok = false;
+                    try {
+                        Uri tree = rootTree();
+                        if (tree == null) throw new Exception("Sin carpeta");
+                        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                        c.setInstanceFollowRedirects(true);
+                        c.setConnectTimeout(15000); c.setReadTimeout(30000);
+                        if (c.getResponseCode() / 100 != 2) throw new Exception("HTTP " + c.getResponseCode());
+                        String id = findChild(tree, parentId, name);
+                        Uri target = id != null ? DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                                : DocumentsContract.createDocument(getContentResolver(),
+                                    DocumentsContract.buildDocumentUriUsingTree(tree, parentId), "application/octet-stream", name);
+                        if (target == null) throw new Exception("No se pudo crear el archivo");
+                        try (InputStream in = c.getInputStream();
+                             OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
+                            byte[] buf = new byte[32768]; int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        }
+                        ok = true; msg = name;
+                    } catch (Exception e) { msg = String.valueOf(e.getMessage()); }
+                    final String fm = msg.replace("\\", "/").replace("'", " "); final boolean fo = ok;
+                    runOnUiThread(() -> web.evaluateJavascript("window.onDownloaded&&window.onDownloaded(" + fo + ",'" + fm + "')", null));
+                }).start();
             }
 
             /** contenido en base64, o "" */

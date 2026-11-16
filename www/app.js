@@ -1656,6 +1656,16 @@ function renderFiles() {
         const id = FS().createFolder(cur.id, name.trim().replace(/[\\/:*?"<>|]+/g, ''));
         id ? renderFiles() : flash('No se pudo crear la carpeta');
       } }, '＋ Carpeta'),
+      h('button', { onclick: async () => {
+        const url = await dialog({ title: 'Descargar archivo (URL directa)', input: true, value: 'https://', ok: 'Descargar' });
+        if (!url || !/^https?:\/\/./.test(url.trim())) return;
+        let nm = decodeURIComponent((url.trim().split('?')[0].split('/').pop() || 'descarga'));
+        if (!/\.\w{2,4}$/.test(nm)) nm += '.sf2';
+        let dir = cur.id;
+        if (/\.sf2$/i.test(nm)) dir = FS().createFolder(fsPath[0].id, 'SoundFonts') || dir;
+        flash('Descargando ' + nm + '…');
+        FS().downloadFile(url.trim(), dir, nm);
+      } }, '⬇ Descargar'),
       h('button', { onclick: renderFiles }, '⟳'),
       h('button', { onclick: () => FS().pickRoot() }, 'Cambiar carpeta')));
   const list = fsList(cur.id);
@@ -1666,11 +1676,23 @@ function renderFiles() {
     const icon = it.dir ? '📁' : ext === 'fep' ? '🎼' : ext === 'sf2' ? '🎹' : ext === 'wav' || ext === 'mp3' || ext === 'ogg' ? '🔊' : '📄';
     return h('button', { class: 'fitem', onclick: () => {
       if (it.dir) { fsPath.push({ id: it.id, name: it.name }); renderFiles(); }
+      else if (ext === 'sf2') {
+        const ch = S.channels.find(c => c.type === 'sf2'); if (!ch) return flash('Agregá un canal SF2 Player primero');
+        const t = FS().readFile(it.id); if (!t) return flash('No se pudo leer (máx 64 MB)');
+        try {
+          const bin = atob(t), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          const sf = window.SF2.parse(u8.buffer), i0 = sf.order[0] || 0; sf.zones = sf.resolve(i0);
+          initAudio(); SF.set(ch.id, sf); const p = ch.params;
+          p.preset = i0; p.presetName = sf.presets[i0].name; p.sfName = it.name; p.sfDefault = false; save();
+          flash(it.name + ' cargado en ' + ch.name);
+        } catch (e) { flash('Error: ' + e.message); }
+      }
       else if (ext === 'fep') { const t = FS().readFile(it.id); t ? importProject(b64ToText(t), it.name) : flash('No se pudo leer el archivo'); }
     } }, h('span', { class: 'fic' }, icon), h('span', { class: 'fnm' }, it.name), h('small', {}, it.dir ? '' : fmtSize(it.size)));
   })));
 }
 function buildFiles() { renderFiles(); }
+window.onDownloaded = (ok, msg) => { flash(ok ? 'Descargado: ' + msg : 'Falló la descarga: ' + msg); if (ok) renderFiles(); };
 window.onRootPicked = () => { S.ui.rootAsked = 2; save(); fsPath = []; renderFiles(); if (fsRoot) flash('Carpeta lista: ' + fsRoot.name); };
 
 /* =============== panel lateral (deslizar) =============== */
