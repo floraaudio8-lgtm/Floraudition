@@ -1717,12 +1717,15 @@ function renderFiles() {
       h('button', { onclick: async () => {
         const url = await dialog({ title: 'Descargar archivo (URL directa)', input: true, value: 'https://', ok: 'Descargar' });
         if (!url || !/^https?:\/\/./.test(url.trim())) return;
-        let nm = decodeURIComponent((url.trim().split('?')[0].split('/').pop() || 'descarga'));
+        let u = url.trim(), nm0 = '';
+        const gd = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/) || u.match(/drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([\w-]+)/);
+        if (gd) { u = 'https://drive.usercontent.google.com/download?id=' + gd[1] + '&export=download&confirm=t'; nm0 = await dialog({ title: 'Nombre del archivo', input: true, value: 'soundfont.sf2', ok: 'Descargar' }); if (!nm0) return; }
+        let nm = nm0 ? nm0.trim().replace(/[\\/:*?"<>|]+/g, '') : decodeURIComponent((u.split('?')[0].split('/').pop() || 'descarga'));
         if (!/\.\w{2,4}$/.test(nm)) nm += '.sf2';
         let dir = cur.id;
         if (/\.sf2$/i.test(nm)) dir = FS().createFolder(fsPath[0].id, 'SoundFonts') || dir;
         flash('Descargando ' + nm + '…');
-        FS().downloadFile(url.trim(), dir, nm);
+        FS().downloadFile(u, dir, nm);
       } }, '⬇ Descargar'),
       h('button', { onclick: renderFiles }, '⟳'),
       h('button', { onclick: () => FS().pickRoot() }, 'Cambiar carpeta')));

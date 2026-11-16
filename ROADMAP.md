@@ -56,3 +56,4 @@ Pendiente, en este orden sugerido:
 - [x] Files: botón ⬇ Descargar (URL directa → carpeta SoundFonts del work folder) y tocar un .sf2 lo carga en el primer SF2 Player. Permiso INTERNET agregado. Sin probar en teléfono real.
 - [x] Piano roll: carril de velocidad, copiar/cortar/pegar, quantize, legato, invertir, voltear, humanizar, cortar ½, acordes al poner notas (Mayor/Menor/7ma/Min7/Sus4). Pendiente: rango C0–B10, ghost notes, carriles de control, arpegiador, más herramientas.
 - [x] Herramienta mano (✋) en piano roll (barra de herramientas) y playlist (botón en la fila del pattern).
+- [x] Descargar acepta enlaces de Google Drive (file/d/ID, open?id=, uc?id=); pide el nombre del archivo. El archivo debe estar compartido como 'cualquiera con el enlace'.
