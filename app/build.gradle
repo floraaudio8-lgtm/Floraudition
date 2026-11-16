@@ -10,12 +10,26 @@ android {
         applicationId 'com.mobiledaw.studio'
         minSdk 26
         targetSdk 35
-        versionCode 1
+        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
         versionName '0.1.0'
     }
 
+    // Firma fija: así cada build se instala encima del anterior sin conflicto de paquete
+    signingConfigs {
+        flora {
+            storeFile file('flora-debug.jks')
+            storePassword 'floraensamble'
+            keyAlias 'flora'
+            keyPassword 'floraensamble'
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig signingConfigs.flora
+        }
         release {
+            signingConfig signingConfigs.flora
             minifyEnabled false
         }
     }

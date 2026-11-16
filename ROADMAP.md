@@ -58,3 +58,4 @@ Pendiente, en este orden sugerido:
 - [x] Herramienta mano (✋) en piano roll (barra de herramientas) y playlist (botón en la fila del pattern).
 - [x] Descargar acepta enlaces de Google Drive (file/d/ID, open?id=, uc?id=); pide el nombre del archivo. El archivo debe estar compartido como 'cualquiera con el enlace'.
 - [x] Panel de Samples a la derecha de la playlist (botón ♪): cargar audio (wav/mp3/ogg…), lista, tocar = preview, arrastrar ⠿ a la playlist = clip de audio (suena en modo SONG, toque en el clip lo borra). Los audios se guardan en IndexedDB (no van dentro del .FEP). Pendiente: mover/recortar clips, volumen/pan por clip, samples dentro del .FEP.
+- [x] Firma fija (app/flora-debug.jks) y versionCode = número de build: cada APK se instala encima del anterior. La primera vez hay que desinstalar la versión vieja (otra firma); exportar proyectos antes.
