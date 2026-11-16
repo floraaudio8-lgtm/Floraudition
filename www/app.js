@@ -593,6 +593,15 @@ function ensureTracks() {                                           // siempre h
     if (S.playlist.length >= need || !addTracks(Math.max(4, need - S.playlist.length))) break;
   }
 }
+let handOn = false;
+function initHand() {
+  const el = $('#playlist'), b = $('#btnHand'); let d = null;
+  b.addEventListener('click', () => { handOn = !handOn; b.classList.toggle('on', handOn); el.style.cursor = handOn ? 'grab' : ''; flash(handOn ? 'Mano activada: arrastrá para moverte' : 'Mano desactivada'); });
+  el.addEventListener('pointerdown', (e) => { if (!handOn || e.pointerType !== 'mouse') return; d = { x: e.clientX, y: e.clientY, sl: el.scrollLeft, st: el.scrollTop }; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; });
+  el.addEventListener('pointermove', (e) => { if (d) { el.scrollLeft = d.sl - (e.clientX - d.x); el.scrollTop = d.st - (e.clientY - d.y); } });
+  const up = () => { d = null; if (handOn) el.style.cursor = 'grab'; };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
 function buildPlaylist() {
   const root = $('#playlist'); root.innerHTML = '';
   const grid = h('div', { class: 'pgrid', id: 'pgrid',
@@ -602,6 +611,7 @@ function buildPlaylist() {
   for (let t = 0; t < S.playlist.length; t++) grid.append(...trackCells(t));
   grid.append(h('div', { class: 'playhead', id: 'playhead' }));
   grid.addEventListener('click', (e) => {
+    if (handOn) return;
     const c = e.target.closest('.cell'); if (!c) return;
     const t = +c.dataset.t, b = +c.dataset.b, row = S.playlist[t];
     let hit = -1;                                                   // ¿un clip cubre este compás?
@@ -1147,6 +1157,7 @@ function buildViolin(ch) {
 /* =============== piano roll =============== */
 const ICON_PENCIL = '<svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
 const ICON_SELECT = '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.5"/><path d="M10 10l1 7 2-2.5 3 .5z"/></svg>';
+const ICON_HAND = '<svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10h.5V4a1.5 1.5 0 0 1 3 0v6h.5V6a1.5 1.5 0 0 1 3 0v8.5c0 4-2.5 7-6.5 7-3 0-4.5-1.5-6-4l-2-3.5a1.4 1.4 0 0 1 2.3-1.5L9 14z"/></svg>';
 const ICON_ERASER = '<svg viewBox="0 0 24 24"><path d="M15.1 3.5a2 2 0 0 1 2.8 0l3.6 3.6a2 2 0 0 1 0 2.8L12 19.4H20v2H8.2l-4.6-4.6a2 2 0 0 1 0-2.8L15.1 3.5zM6 15.2l3.2 3.2 5.2-5.2-3.2-3.2L6 15.2z"/></svg>';
 function openRoll(ch) {
   const LO = 36, HI = 95, KEYW = 56, RULH = 24, NROWS = HI - LO + 1, HANDLE = 18, MAXSTEPS = MAXBARS * STEPS;
@@ -1269,6 +1280,7 @@ function openRoll(ch) {
   let op = null, lastE = null, auto = 0;
   function dragUpdate(e) {
     if (!op) return;
+    if (op.type === 'pan') { wrap.scrollLeft = op.sl - (e.clientX - op.x); wrap.scrollTop = op.st - (e.clientY - op.y); return; }
     const c = cellAt(e, true);
     if (op.type === 'new') {
       if (!op.note && Math.abs(e.clientX - op.x0) > 6) op.note = place(op.s, op.p);
@@ -1312,6 +1324,7 @@ function openRoll(ch) {
     const c = cellAt(e); if (!c) return;
     try { grid.setPointerCapture(e.pointerId); } catch (_) {}
     lastE = { clientX: e.clientX, clientY: e.clientY };
+    if (tool === 'hand') { op = { type: 'pan', x: e.clientX, y: e.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop }; wrap.style.cursor = 'grabbing'; return; }
     if (tool === 'erase' || (e.pointerType === 'mouse' && e.button === 2)) { op = { type: 'erase', before: snapArr() }; eraseAt(c); return; }
     const n = noteAt(c.s, c.p);
     if (tool === 'select') {
@@ -1341,6 +1354,7 @@ function openRoll(ch) {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.delete(e.pointerId);
     stopAuto();
+    if (op && op.type === 'pan') { op = null; if (tool === 'hand') wrap.style.cursor = 'grab'; return; }
     if (op && op.type === 'band') {
       band.style.display = 'none';
       if (e.type === 'pointerup') {
@@ -1388,6 +1402,7 @@ function openRoll(ch) {
       ? 'Lápiz: tocá para poner una nota; arrastrá hacia los lados para darle largo, o arrastrá el borde derecho de una nota para cambiarle el tamaño.'
       : tool === 'select'
         ? 'Seleccionar: arrastrá en vacío para marcar con un rectángulo; arrastrá una nota marcada para moverla (todas juntas). Abajo: duplicar, transponer, borrar.'
+        : tool === 'hand' ? 'Mano: arrastrá para desplazarte por el piano roll sin tocar las notas.'
         : 'Borrar: tocá o arrastrá sobre las notas para eliminarlas.')
       + (slide ? ' Slide activo: las notas nuevas se deslizan desde la nota que suena (tocá una nota para convertirla).' : '')
       + ' El pattern crece solo: no tiene límite de largo. Dos dedos: desplazar y pellizcar para hacer zoom.';
@@ -1395,11 +1410,12 @@ function openRoll(ch) {
   const bPencil = h('button', { class: 'rtool on', 'aria-label': 'Lápiz', html: ICON_PENCIL });
   const bErase = h('button', { class: 'rtool', 'aria-label': 'Borrar', html: ICON_ERASER });
   const bSelT = h('button', { class: 'rtool', 'aria-label': 'Seleccionar', html: ICON_SELECT });
-  const pick = (t) => { tool = t; bPencil.classList.toggle('on', t === 'pencil'); bErase.classList.toggle('on', t === 'erase'); bSelT.classList.toggle('on', t === 'select'); setHint(); };
-  bPencil.onclick = () => pick('pencil'); bErase.onclick = () => pick('erase'); bSelT.onclick = () => pick('select');
+  const bHandT = h('button', { class: 'rtool', 'aria-label': 'Mano', html: ICON_HAND });
+  const pick = (t) => { tool = t; bPencil.classList.toggle('on', t === 'pencil'); bErase.classList.toggle('on', t === 'erase'); bSelT.classList.toggle('on', t === 'select'); bHandT.classList.toggle('on', t === 'hand'); wrap.style.cursor = t === 'hand' ? 'grab' : ''; setHint(); };
+  bPencil.onclick = () => pick('pencil'); bErase.onclick = () => pick('erase'); bSelT.onclick = () => pick('select'); bHandT.onclick = () => pick('hand');
   const bHelp = h('button', { class: 'rchip', 'aria-label': 'Mostrar ayuda', onclick: () => { S.ui.rollHint = true; applyRoll(); save(); } }, '?');
   const bSlide = h('button', { class: 'rchip', onclick: () => { slide = !slide; bSlide.classList.toggle('on', slide); setHint(); } }, '↗ SLIDE');
-  const bar = h('div', { class: 'rbar' }, bPencil, bErase, bSelT, bSlide, bHelp,
+  const bar = h('div', { class: 'rbar' }, bPencil, bErase, bSelT, bHandT, bSlide, bHelp,
     h('button', { style: 'margin-left:auto', onclick: async () => {
       if (await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pushUndo(); pat.notes[ch.id] = []; sel.clear(); fit(); save(); updSel(); }
     } }, 'Limpiar'));
@@ -1807,7 +1823,7 @@ function frame(now) {
 }
 
 /* =============== inicio =============== */
-buildPlaylist(); buildMixer(); buildFiles();
+buildPlaylist(); buildMixer(); buildFiles(); initHand();
 $('#playlist').addEventListener('scroll', ensureTracks, { passive: true });
 window.addEventListener('resize', ensureTracks);
 touchNav($('#playlist'), {
