@@ -1739,6 +1739,7 @@ function renderFiles() {
         flash('Descargando ' + nm + '…');
         FS().downloadFile(u, dir, nm);
       } }, '⬇ Descargar'),
+      h('button', { onclick: openDemo }, '★ Demo'),
       h('button', { onclick: renderFiles }, '⟳'),
       h('button', { onclick: () => FS().pickRoot() }, 'Cambiar carpeta')));
   const list = fsList(cur.id);
@@ -1770,6 +1771,38 @@ function renderFiles() {
   })));
 }
 function buildFiles() { renderFiles(); }
+const CATALOG_URL = 'https://raw.githubusercontent.com/floraaudio8-lgtm/Floraudition/main/catalog.json';
+const DEMO_ITEMS = [
+  { name: 'Proyecto demo', desc: 'Acordes, bajo y melodía listos para tocar (en modo SONG).', kind: 'local' },
+  { name: 'SoundFont de ejemplo', desc: 'Se descarga a la carpeta SoundFonts (necesita internet).', kind: 'sf2', file: 'soundfont.sf2',
+    url: 'https://drive.google.com/file/d/1BgJT8jsMQX1qL0g7LixP7QqcOQ57kXUb/view' }
+];
+const driveUrl = (u) => { const g = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/) || u.match(/drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([\w-]+)/); return g ? 'https://drive.usercontent.google.com/download?id=' + g[1] + '&export=download&confirm=t' : u; };
+async function openDemo() {
+  let items = DEMO_ITEMS.slice();
+  const box = h('div', { class: 'demobox' }), sh = sheet('Contenido demo', box);
+  const draw = () => {
+    box.innerHTML = '';
+    for (const it of items) box.append(h('div', { class: 'ditem' },
+      h('div', { class: 'dtx' }, h('b', {}, it.name), h('small', {}, it.desc || '')),
+      h('button', { class: 'addbtn', onclick: () => getDemo(it, sh) }, it.kind === 'local' ? 'Abrir' : '⬇ Descargar')));
+  };
+  draw();
+  try {                                           // el catálogo en línea puede sumar o cambiar items sin recompilar la app
+    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch(CATALOG_URL, { signal: ctl.signal }); clearTimeout(to);
+    const list = await r.json();
+    if (Array.isArray(list)) { for (const c of list) if (c && c.name && c.url) { const i = items.findIndex(x => x.name === c.name); i >= 0 ? items[i] = c : items.push(c); } draw(); }
+  } catch (e) { /* sin internet: queda lo incluido en la app */ }
+}
+function getDemo(it, sh) {
+  if (it.kind === 'local') { sh.close(); importProject(window.FLORA_DEMO, it.name); return; }
+  if (!FS() || !fsLoadRoot()) { flash('Primero elegí tu carpeta de trabajo (panel Archivos)'); return; }
+  const top = fsPath[0], file = (it.file || 'descarga').replace(/[\\/:*?"<>|]+/g, '');
+  const dir = it.kind === 'sf2' ? (FS().createFolder(top.id, 'SoundFonts') || top.id) : it.kind === 'fep' ? (FS().createFolder(top.id, 'Proyectos') || top.id) : top.id;
+  flash('Descargando ' + file + '…'); sh.close();
+  FS().downloadFile(driveUrl(it.url), dir, file);
+}
 window.onDownloaded = (ok, msg) => { flash(ok ? 'Descargado: ' + msg : 'Falló la descarga: ' + msg); if (ok) renderFiles(); };
 window.onRootPicked = () => { S.ui.rootAsked = 2; save(); fsPath = []; renderFiles(); if (fsRoot) flash('Carpeta lista: ' + fsRoot.name); };
 
@@ -1934,7 +1967,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__daw = { S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__daw = { openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {

@@ -436,3 +436,7 @@ button:disabled{box-shadow:none}
 .clip.aclip .cn{background:#256a4d}
 .clip .cw{position:absolute;left:0;top:15px;width:100%;height:calc(100% - 15px);opacity:.9}
 #btnSamples.on{background:#ffa534;color:#1a1208}
+.demobox{display:flex;flex-direction:column;gap:8px;padding:4px}
+.ditem{display:flex;align-items:center;gap:8px;background:#1b2025;border-radius:6px;padding:8px 10px}
+.dtx{flex:1;min-width:0}.dtx b{display:block;font-size:14px}.dtx small{color:#8a95a3;font-size:11px}
+.ditem .addbtn{flex:none;width:auto;padding:8px 12px}

@@ -1,0 +1,9 @@
+[
+  {
+    "name": "SoundFont de ejemplo",
+    "desc": "Se descarga a la carpeta SoundFonts (necesita internet).",
+    "kind": "sf2",
+    "file": "soundfont.sf2",
+    "url": "https://drive.google.com/file/d/1BgJT8jsMQX1qL0g7LixP7QqcOQ57kXUb/view"
+  }
+]
