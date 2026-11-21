@@ -51,6 +51,11 @@ try {
 if (!S.mixer || !S.mixer.master || !Array.isArray(S.mixer.ins)) S.mixer = mixDefault();
 while (S.mixer.ins.length < NINS) S.mixer.ins.push(mixDefault().ins[S.mixer.ins.length]);
 S.channels.forEach((c, i) => { if (c.hue == null) c.hue = [200, 28, 135, 330, 52, 268, 8, 172][i % 8]; });
+S.channels.forEach(c => {                                   // SF2: envolvente manual (mínimo 0), proyectos viejos
+  if (c.type !== 'sf2') return; const p = c.params;
+  if (p.envMan == null) p.envMan = false;
+  if (p.ma == null) { p.ma = 5; p.md = 250; p.ms = 800; p.mr = 250; }
+});
 S.channels.forEach(c => {
   const p = c.params;
   if (p.env === 2) return;
@@ -96,7 +101,7 @@ function defParams(type) {
       { wave: 'sawtooth', coarse: 0, fine: 7, vol: 0.6, pan: 0.3, mode: 'mix' },
       { wave: 'square', coarse: -12, fine: 0, vol: 0.4, pan: 0, mode: 'mix' }]
   };
-  return { vol: 0.8, pan: 0, rev: 0.12, chor: 0, preset: -1, presetName: '', sfName: '', sfDefault: true, pitch: 0, cut: 1, res: 0, env: 2, a: 0, d: 0, s: 0, r: 0 };
+  return { vol: 0.8, pan: 0, rev: 0.12, chor: 0, preset: -1, presetName: '', sfName: '', sfDefault: true, pitch: 0, cut: 1, res: 0, env: 2, a: 0, d: 0, s: 0, r: 0, envMan: false, ma: 5, md: 250, ms: 800, mr: 250 };
 }
 function addChannel(type) {
   const n = S.channels.filter(c => c.type === type).length + 1;
@@ -304,9 +309,11 @@ function playSf2(ch, note, t, dur, vel) {
       const ls = (z.loopS - smp.start) / buf.sampleRate, le = (z.loopE - smp.start) / buf.sampleRate;
       if (le > ls && ls >= 0) { src.loop = true; src.loopStart = ls; src.loopEnd = Math.min(le, buf.duration); }
     }
-    const A = Math.max(0.002, tc(z.tcA) + p.a / 1000), H = tc(z.tcH), D = tc(z.tcD) + p.d / 1000, R = Math.max(0.01, tc(z.tcR) + p.r / 1000);
+    const man = p.envMan === true;                 // manual: la envolvente la define el plugin (mínimo 0), no el SoundFont
+    const A = man ? Math.max(0.002, p.ma / 1000) : Math.max(0.002, tc(z.tcA) + p.a / 1000), H = man ? 0 : tc(z.tcH);
+    const D = man ? p.md / 1000 : tc(z.tcD) + p.d / 1000, R = man ? Math.max(0.005, p.mr / 1000) : Math.max(0.01, tc(z.tcR) + p.r / 1000);
     const lvl = Math.pow(10, -clamp(z.att, 0, 1440) / 200) * vel * vel;
-    const sus = lvl * Math.pow(10, -clamp(z.sus + p.s, 0, 1440) / 200);
+    const sus = man ? lvl * clamp(p.ms / 1000, 0, 1) : lvl * Math.pow(10, -clamp(z.sus + p.s, 0, 1440) / 200);
     const g = ctx.createGain(), tOn = t + A, tHold = tOn + H;
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(lvl, tOn);
@@ -889,10 +896,10 @@ function build3x(ch) {
   });
   root.append(h('div', { class: 'box' }, h('h4', {}, 'ENVOLVENTE'),
     h('div', { class: 'krow' },
-      knob('Attack', { min: 5, max: 1000, step: 1, curve: 2, value: p.a, def: 5, fmt: fmtMs, onChange: v => { p.a = v; save(); } }),
-      knob('Decay', { min: 250, max: 1000, step: 1, value: p.d, def: 250, fmt: fmtMs, onChange: v => { p.d = v; save(); } }),
+      knob('Attack', { min: 0, max: 1000, step: 1, curve: 2, value: p.a, def: 5, fmt: fmtMs, onChange: v => { p.a = v; save(); } }),
+      knob('Decay', { min: 0, max: 1000, step: 1, curve: 2, value: p.d, def: 250, fmt: fmtMs, onChange: v => { p.d = v; save(); } }),
       knob('Sustain', { min: 0, max: 1000, step: 1, value: p.s, def: 600, fmt: v => String(Math.round(v)), onChange: v => { p.s = v; save(); } }),
-      knob('Release', { min: 250, max: 1000, step: 1, value: p.r, def: 250, fmt: fmtMs, onChange: v => { p.r = v; save(); } }))));
+      knob('Release', { min: 0, max: 1000, step: 1, curve: 2, value: p.r, def: 250, fmt: fmtMs, onChange: v => { p.r = v; save(); } }))));
   root.append(h('div', { class: 'box' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
   root.append(keyboard(ch));
   return root;
@@ -951,15 +958,26 @@ function buildSf2(ch) {
       h('button', { title: 'Volver al SoundFont GM por defecto', onclick: () => { SF.delete(ch.id); p.sfDefault = true; p.preset = -1; status.textContent = 'Cargando…'; startDefault(); } }, 'GM'),
       name, fileIn),
     status, filter, list));
+  const envSf = h('div', { class: 'krow' },
+    knob('Attack', { min: 0, max: 1000, step: 1, curve: 2, value: p.a, def: 0, fmt: fmtSf, onChange: v => { p.a = v; save(); } }),
+    knob('Decay', { min: 0, max: 1000, step: 1, curve: 2, value: p.d, def: 0, fmt: fmtSf, onChange: v => { p.d = v; save(); } }),
+    knob('Sustain', { min: 0, max: 1000, step: 1, value: p.s, def: 0, fmt: v => v < 1 ? 'SF2' : '-' + (v / 10).toFixed(1) + ' dB', onChange: v => { p.s = v; save(); } }),
+    knob('Release', { min: 0, max: 1000, step: 1, curve: 2, value: p.r, def: 0, fmt: fmtSf, onChange: v => { p.r = v; save(); } }));
+  const envMan = h('div', { class: 'krow' },
+    knob('Attack', { min: 0, max: 1000, step: 1, curve: 2, value: p.ma, def: 5, fmt: fmtMs, onChange: v => { p.ma = v; save(); } }),
+    knob('Decay', { min: 0, max: 1000, step: 1, curve: 2, value: p.md, def: 250, fmt: fmtMs, onChange: v => { p.md = v; save(); } }),
+    knob('Sustain', { min: 0, max: 1000, step: 1, value: p.ms, def: 800, fmt: v => Math.round(v / 10) + '%', onChange: v => { p.ms = v; save(); } }),
+    knob('Release', { min: 0, max: 1000, step: 1, curve: 2, value: p.mr, def: 250, fmt: fmtMs, onChange: v => { p.mr = v; save(); } }));
+  const paintEnv = () => { envSf.style.display = p.envMan ? 'none' : ''; envMan.style.display = p.envMan ? '' : 'none'; };
   root.append(h('div', { class: 'box' }, h('h4', {}, 'SOUNDFONT'),
     h('div', { class: 'krow' },
       knob('Pitch', { min: -12, max: 12, step: 1, value: p.pitch, def: 0, fmt: v => (v > 0 ? '+' : '') + v + ' st', onChange: v => { p.pitch = v; save(); } }),
       knob('Cutoff', { min: 0, max: 1, value: p.cut, def: 1, fmt: v => { const f = Math.round(20 * Math.pow(1000, v)); return f >= 1000 ? (f / 1000).toFixed(1) + ' kHz' : f + ' Hz'; }, onChange: v => { p.cut = v; ap(); } }),
       knob('Reson.', { min: 0, max: 1, value: p.res, def: 0, fmt: pct, onChange: v => { p.res = v; ap(); } }),
-      knob('Attack', { min: 0, max: 1000, step: 1, curve: 2, value: p.a, def: 0, fmt: fmtSf, onChange: v => { p.a = v; save(); } }),
-      knob('Decay', { min: 0, max: 1000, step: 1, curve: 2, value: p.d, def: 0, fmt: fmtSf, onChange: v => { p.d = v; save(); } }),
-      knob('Sustain', { min: 0, max: 1000, step: 1, value: p.s, def: 0, fmt: v => v < 1 ? 'SF2' : '-' + (v / 10).toFixed(1) + ' dB', onChange: v => { p.s = v; save(); } }),
-      knob('Release', { min: 0, max: 1000, step: 1, curve: 2, value: p.r, def: 0, fmt: fmtSf, onChange: v => { p.r = v; save(); } }))));
+    ),
+    h('div', { class: 'envtog' }, h('span', {}, 'Envolvente'), seg(['SoundFont', 'Manual (mín. 0)'], p.envMan ? 1 : 0, (i) => { p.envMan = i === 1; paintEnv(); save(); })),
+    envSf, envMan));
+  paintEnv();
   root.append(h('div', { class: 'box' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
   root.append(keyboard(ch));
   function showLoaded() {

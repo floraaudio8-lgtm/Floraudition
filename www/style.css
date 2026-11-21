@@ -470,3 +470,5 @@ button:disabled{box-shadow:none}
 .alr{display:flex;align-items:center;gap:6px}.alen{font-size:12px;min-width:84px;text-align:center}
 #btnSamples.pulse{animation:pls .9s infinite alternate}
 @keyframes pls{from{background:#2d3640}to{background:#3b82f6;color:#fff}}
+.envtog{display:flex;align-items:center;gap:10px;margin:10px 0 4px}.envtog span{font-size:12px;color:#8a95a3}
+.envtog{display:flex;align-items:center;gap:10px;margin:10px 0 4px}.envtog span{font-size:12px;color:#8a95a3}
