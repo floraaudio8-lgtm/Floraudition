@@ -1510,7 +1510,12 @@ function openRoll(ch) {
   /* --- barra de herramientas (arriba a la izquierda, como en FL) --- */
   const hintTxt = h('span', {});
   const hint = h('div', { class: 'rhint' }, hintTxt,
-    h('button', { class: 'hx', 'aria-label': 'Quitar ayuda', onclick: () => { S.ui.rollHint = false; applyRoll(); save(); } }, '✕'));
+    h('button', { class: 'hx', 'aria-label': 'Quitar ayuda', onclick: () => { S.ui.rollHint = false; hint.classList.remove('show'); applyRoll(); save(); } }, '✕'));
+  let hintTm = 0;
+  const showHint = (force) => {                      // la ayuda aparece unos segundos como globo sobre la grilla y se esconde sola
+    if (!force && S.ui.rollHint === false) return;
+    hint.classList.add('show'); clearTimeout(hintTm); hintTm = setTimeout(() => hint.classList.remove('show'), 5000);
+  };
   const setHint = () => {
     hintTxt.textContent = (tool === 'pencil'
       ? 'Lápiz: tocá para poner una nota; arrastrá hacia los lados para darle largo, o arrastrá el borde derecho de una nota para cambiarle el tamaño.'
@@ -1520,6 +1525,7 @@ function openRoll(ch) {
         : 'Borrar: tocá o arrastrá sobre las notas para eliminarlas.')
       + (slide ? ' Slide activo: las notas nuevas se deslizan desde la nota que suena (tocá una nota para convertirla).' : '')
       + ' El pattern crece solo: no tiene límite de largo. Dos dedos: desplazar y pellizcar para hacer zoom.';
+    if (typeof showHint === 'function') showHint();
   };
   const bPencil = h('button', { class: 'rtool on', 'aria-label': 'Lápiz', html: ICON_PENCIL });
   const bErase = h('button', { class: 'rtool', 'aria-label': 'Borrar', html: ICON_ERASER });
@@ -1529,12 +1535,8 @@ function openRoll(ch) {
   bPencil.onclick = () => pick('pencil'); bErase.onclick = () => pick('erase'); bSelT.onclick = () => pick('select'); bHandT.onclick = () => pick('hand');
   const bVel = h('button', { class: 'rchip on', 'aria-label': 'Mostrar u ocultar velocidad', onclick: () => { S.ui.rollVel = S.ui.rollVel === false; applyRoll(); save(); } }, 'Vel');
   const bRow3 = h('button', { class: 'rchip on', 'aria-label': 'Mostrar u ocultar acciones de selección', onclick: () => { S.ui.rollRow3 = S.ui.rollRow3 === false; applyRoll(); save(); } }, 'Acciones');
-  const bHelp = h('button', { class: 'rchip', 'aria-label': 'Mostrar ayuda', onclick: () => { S.ui.rollHint = true; applyRoll(); save(); } }, '?');
+  const bHelp = h('button', { class: 'rchip', 'aria-label': 'Mostrar ayuda', onclick: () => { S.ui.rollHint = true; save(); showHint(true); } }, '?');
   const bSlide = h('button', { class: 'rchip', onclick: () => { slide = !slide; bSlide.classList.toggle('on', slide); setHint(); } }, '↗ SLIDE');
-  const bar = h('div', { class: 'rbar' }, bPencil, bErase, bSelT, bHandT, bSlide, bVel, bRow3, bHelp,
-    h('button', { style: 'margin-left:auto', onclick: async () => {
-      if (await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pushUndo(); pat.notes[ch.id] = []; sel.clear(); fit(); save(); updSel(); }
-    } }, 'Limpiar'));
   setHint();
   /* --- snap, deshacer y acciones sobre la selección --- */
   function pushUndo() { undoS.push(snapArr()); redoS.length = 0; }
@@ -1606,17 +1608,22 @@ function openRoll(ch) {
     selBtns.forEach(b => { b.disabled = !!b.dataset.needs && !sel.size; });
   }
   updScale();
-  const bar2 = h('div', { class: 'rbar rbar2' }, bChord, bScale, bScSnap, snapSel, bUndo, bRedo);
-  const bar3 = h('div', { class: 'rbar rbar2' }, selBtns);
-  const ropts = h('div', { class: 'ropts' }, bar, bar2, bar3, hint);
+  const sep = () => h('span', { class: 'rsep' });
+  const bClear = h('button', { onclick: async () => {
+    if (await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pushUndo(); pat.notes[ch.id] = []; sel.clear(); fit(); save(); updSel(); }
+  } }, 'Limpiar');
+  /* una sola fila: las 4 herramientas quedan fijas a la izquierda y el resto se desplaza con el dedo */
+  const bar = h('div', { class: 'rbar rbar2 rmain' },
+    h('div', { class: 'rtools' }, bPencil, bErase, bSelT, bHandT),
+    bSlide, sep(), bUndo, bRedo, sep(), snapSel, sep(), bChord, bScale, bScSnap, sep(), bVel, bRow3, bHelp, bClear);
+  const bar3 = h('div', { class: 'rbar rbar2 racc' }, selBtns);
+  const ropts = h('div', { class: 'ropts' }, bar, bar3);
   function applyRoll() {
     ropts.style.display = S.ui.roll === false ? 'none' : '';
     bar3.style.display = S.ui.rollRow3 === false ? 'none' : '';
     bRow3.classList.toggle('on', S.ui.rollRow3 !== false);
     vlane.style.display = S.ui.rollVel === false ? 'none' : '';
     bVel.classList.toggle('on', S.ui.rollVel !== false);
-    hint.style.display = S.ui.rollHint === false ? 'none' : '';
-    bHelp.style.display = S.ui.rollHint === false ? '' : 'none';
   }
   const bOpts = optsButton(() => S.ui.roll !== false, () => { S.ui.roll = S.ui.roll === false; applyRoll(); }, 'Mostrar u ocultar herramientas');
   /* barras para moverse por el pattern: arriba y abajo (tiempo) y a la derecha (notas) */
@@ -1690,7 +1697,8 @@ function openRoll(ch) {
   wrap.addEventListener('scroll', () => { vlane.scrollLeft = wrap.scrollLeft; }, { passive: true });
   const _d1 = draw; draw = function () { _d1(); drawVel(); };
   applyRoll();
-  const mid = h('div', { class: 'rmid' }, wrap, bars[1].bar);
+  wrap.addEventListener('pointerdown', () => hint.classList.remove('show'), true);          // la ayuda se va apenas empezás a tocar
+  const mid = h('div', { class: 'rmid' }, wrap, bars[1].bar, hint);
   const body = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0;margin:-12px' }, ropts, mid, vlane, bars[0].bar);
   sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: () => { stopAuto(); document.removeEventListener('keydown', onKey); renderRack(); refreshClips(); }, actions: [bOpts] });
   document.addEventListener('keydown', onKey);
