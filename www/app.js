@@ -1274,7 +1274,7 @@ const ICON_SELECT = '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" heigh
 const ICON_HAND = '<svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10h.5V4a1.5 1.5 0 0 1 3 0v6h.5V6a1.5 1.5 0 0 1 3 0v8.5c0 4-2.5 7-6.5 7-3 0-4.5-1.5-6-4l-2-3.5a1.4 1.4 0 0 1 2.3-1.5L9 14z"/></svg>';
 const ICON_ERASER = '<svg viewBox="0 0 24 24"><path d="M15.1 3.5a2 2 0 0 1 2.8 0l3.6 3.6a2 2 0 0 1 0 2.8L12 19.4H20v2H8.2l-4.6-4.6a2 2 0 0 1 0-2.8L15.1 3.5zM6 15.2l3.2 3.2 5.2-5.2-3.2-3.2L6 15.2z"/></svg>';
 function openRoll(ch) {
-  const LO = 36, HI = 95, KEYW = 56, RULH = 24, NROWS = HI - LO + 1, HANDLE = 18, MAXSTEPS = MAXBARS * STEPS;
+  const LO = 0, HI = 131, KEYW = 56, RULH = 24, NROWS = HI - LO + 1, HANDLE = 18, MAXSTEPS = MAXBARS * STEPS;
   let COLW = clamp(S.ui.rx || 42, 16, 140), ROWH2 = clamp(S.ui.ry || 26, 14, 60);
   let tool = 'pencil', slide = false, len = 1, snap = 1, lastVel = 0.8, chord = 0, clip = [];
   const CHORDS = [['Acorde', []], ['Mayor', [4, 7]], ['Menor', [3, 7]], ['7ma', [4, 7, 10]], ['Min7', [3, 7, 10]], ['Sus4', [5, 7]]];
@@ -1312,13 +1312,20 @@ function openRoll(ch) {
   const keys = h('div', { class: 'rkeys' });
   for (let p = HI; p >= LO; p--) keys.append(h('div', { class: 'rkey' + (isBlack(p) ? ' blk' : ''), 'data-p': p }, p % 12 === 0 ? noteName(p) : ''));
   const stripes = h('div', { class: 'rstripes' });
+  const ghostEl = h('div', { class: 'rghost' });
   const notesEl = h('div', { class: 'rnotes' });
   const band = h('div', { class: 'rband' });
-  const area = h('div', { class: 'rarea' }, stripes, notesEl, band);
+  const area = h('div', { class: 'rarea' }, stripes, ghostEl, notesEl, band);
   grid.append(h('div', { class: 'rcorner' }), ruler, keys, area);
   const V = 'linear-gradient(to right,#5a6573 1px,transparent 1px),linear-gradient(to right,#39424d 1px,transparent 1px),linear-gradient(to right,#1a2026 1px,transparent 1px)';
 
   let draw = function () {
+    ghostEl.innerHTML = '';                                   // notas fantasma: los otros canales del pattern, tenues y sin interacción
+    if (S.ui.rollGhost) for (const o of S.channels) {
+      if (o.id === ch.id) continue;
+      for (const n of (pat.notes[o.id] || [])) if (n.p >= LO && n.p <= HI)
+        ghostEl.append(h('div', { class: 'rgn', style: `left:${n.s * COLW}px;top:${(HI - n.p) * ROWH2}px;width:${n.l * COLW - 1}px;height:${ROWH2 - 1}px;--h:${o.hue || 200}` }));
+    }
     notesEl.innerHTML = '';
     for (const n of arr()) {
       if (n.p < LO || n.p > HI) continue;
@@ -1535,6 +1542,7 @@ function openRoll(ch) {
   bPencil.onclick = () => pick('pencil'); bErase.onclick = () => pick('erase'); bSelT.onclick = () => pick('select'); bHandT.onclick = () => pick('hand');
   const bVel = h('button', { class: 'rchip on', 'aria-label': 'Mostrar u ocultar velocidad', onclick: () => { S.ui.rollVel = S.ui.rollVel === false; applyRoll(); save(); } }, 'Vel');
   const bRow3 = h('button', { class: 'rchip on', 'aria-label': 'Mostrar u ocultar acciones de selección', onclick: () => { S.ui.rollRow3 = S.ui.rollRow3 === false; applyRoll(); save(); } }, 'Acciones');
+  const bGhost = h('button', { class: 'rchip', 'aria-label': 'Notas fantasma de otros canales', onclick: () => { S.ui.rollGhost = !S.ui.rollGhost; applyRoll(); draw(); save(); } }, 'Fantasma');
   const bHelp = h('button', { class: 'rchip', 'aria-label': 'Mostrar ayuda', onclick: () => { S.ui.rollHint = true; save(); showHint(true); } }, '?');
   const bSlide = h('button', { class: 'rchip', onclick: () => { slide = !slide; bSlide.classList.toggle('on', slide); setHint(); } }, '↗ SLIDE');
   setHint();
@@ -1615,7 +1623,7 @@ function openRoll(ch) {
   /* una sola fila: las 4 herramientas quedan fijas a la izquierda y el resto se desplaza con el dedo */
   const bar = h('div', { class: 'rbar rbar2 rmain' },
     h('div', { class: 'rtools' }, bPencil, bErase, bSelT, bHandT),
-    bSlide, sep(), bUndo, bRedo, sep(), snapSel, sep(), bChord, bScale, bScSnap, sep(), bVel, bRow3, bHelp, bClear);
+    bSlide, sep(), bUndo, bRedo, sep(), snapSel, sep(), bChord, bScale, bScSnap, sep(), bVel, bRow3, bGhost, bHelp, bClear);
   const bar3 = h('div', { class: 'rbar rbar2 racc' }, selBtns);
   const ropts = h('div', { class: 'ropts' }, bar, bar3);
   function applyRoll() {
@@ -1624,6 +1632,7 @@ function openRoll(ch) {
     bRow3.classList.toggle('on', S.ui.rollRow3 !== false);
     vlane.style.display = S.ui.rollVel === false ? 'none' : '';
     bVel.classList.toggle('on', S.ui.rollVel !== false);
+    bGhost.classList.toggle('on', !!S.ui.rollGhost);
   }
   const bOpts = optsButton(() => S.ui.roll !== false, () => { S.ui.roll = S.ui.roll === false; applyRoll(); }, 'Mostrar u ocultar herramientas');
   /* barras para moverse por el pattern: arriba y abajo (tiempo) y a la derecha (notas) */
@@ -1703,7 +1712,7 @@ function openRoll(ch) {
   sheet('Piano roll · ' + ch.name + ' · ' + pat.name, body, { full: true, bodyStyle: 'padding:12px', onClose: () => { stopAuto(); document.removeEventListener('keydown', onKey); renderRack(); refreshClips(); }, actions: [bOpts] });
   document.addEventListener('keydown', onKey);
   layout();
-  requestAnimationFrame(() => { wrap.scrollTop = (HI - 76) * ROWH2; updBars(); });
+  requestAnimationFrame(() => { const ns = arr().filter(n => n.p >= LO && n.p <= HI), top = ns.length ? Math.max(...ns.map(n => n.p)) + 4 : 76; wrap.scrollTop = Math.max(0, (HI - top) * ROWH2); updBars(); });
 }
 
 const ICON_ROLL = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="6" y="7" width="7" height="3"/><rect x="11" y="13" width="7" height="3"/></svg>';
