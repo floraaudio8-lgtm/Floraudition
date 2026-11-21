@@ -1794,10 +1794,40 @@ function flash(msg) {
 }
 const fmtSize = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
 function b64ToText(b64) { const bin = atob(b64); return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))); }
+let gmChecked = false;
+async function ensureGmFile() {                           // deja gm.sf2 (el SoundFont GM de la app) dentro de la carpeta SoundFonts del work folder
+  if (gmChecked || !FS() || !fsLoadRoot()) return; gmChecked = true;
+  try {
+    const dir = FS().createFolder(fsRoot.id, 'SoundFonts'); if (!dir) return;
+    const l = fsList(dir); if (l && l.some(x => x.name.toLowerCase() === 'gm.sf2')) return;
+    const u8 = new Uint8Array(await loadGmBuffer()); let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    if (FS().writeFile(dir, 'gm.sf2', btoa(s))) renderFiles();
+  } catch (e) { gmChecked = false; }
+}
+function openSf2File(it) {                                // tocar un .sf2: se carga en un SF2 Player (se crea si no hay) y se abre en el Channel Rack
+  let ch = S.channels.find(c => c.type === 'sf2'); if (!ch) ch = addChannel('sf2');
+  const p = ch.params;
+  if (it.name.toLowerCase() === 'gm.sf2') {
+    SF.delete(ch.id); p.sfDefault = true; p.preset = -1; save();
+    useDefaultSf(ch).catch(() => {});
+  } else {
+    const t = FS().readFile(it.id); if (!t) return flash('No se pudo leer (máx 64 MB)');
+    try {
+      const bin = atob(t), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const sf = window.SF2.parse(u8.buffer), i0 = sf.order[0] || 0; sf.zones = sf.resolve(i0);
+      initAudio(); SF.set(ch.id, sf);
+      p.preset = i0; p.presetName = sf.presets[i0].name; p.sfName = it.name; p.sfDefault = false; save();
+    } catch (e) { return flash('Error: ' + e.message); }
+  }
+  flash(it.name + ' → ' + ch.name);
+  setPanel('rack'); renderRack(); openPlugin(ch);
+}
 function renderFiles() {
   const box = $('#filesBody'); if (!box) return;
   box.innerHTML = '';
   if (!FS()) { buildFilesDemo(); return; }
+  setTimeout(ensureGmFile, 300);
   fsLoadRoot();
   if (!fsRoot) {
     box.append(h('div', { class: 'fempty' },
@@ -1841,17 +1871,7 @@ function renderFiles() {
     const icon = it.dir ? '📁' : ext === 'fep' ? '🎼' : ext === 'sf2' ? '🎹' : ext === 'wav' || ext === 'mp3' || ext === 'ogg' ? '🔊' : '📄';
     return h('button', { class: 'fitem', onclick: () => {
       if (it.dir) { fsPath.push({ id: it.id, name: it.name }); renderFiles(); }
-      else if (ext === 'sf2') {
-        const ch = S.channels.find(c => c.type === 'sf2'); if (!ch) return flash('Agregá un canal SF2 Player primero');
-        const t = FS().readFile(it.id); if (!t) return flash('No se pudo leer (máx 64 MB)');
-        try {
-          const bin = atob(t), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-          const sf = window.SF2.parse(u8.buffer), i0 = sf.order[0] || 0; sf.zones = sf.resolve(i0);
-          initAudio(); SF.set(ch.id, sf); const p = ch.params;
-          p.preset = i0; p.presetName = sf.presets[i0].name; p.sfName = it.name; p.sfDefault = false; save();
-          flash(it.name + ' cargado en ' + ch.name);
-        } catch (e) { flash('Error: ' + e.message); }
-      }
+      else if (ext === 'sf2') openSf2File(it);
       else if (['wav', 'mp3', 'ogg', 'flac', 'm4a', 'aac'].includes(ext)) {
         const t = FS().readFile(it.id); if (!t) return flash('No se pudo leer (máx 64 MB)');
         const bin = atob(t), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);

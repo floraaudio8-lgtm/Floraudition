@@ -71,3 +71,4 @@ Pendiente, en este orden sugerido:
 - [x] Flora Violin: portamento realista (el dedo recorre la cuerda: lineal en semitonos con arranque/frenado suaves, duración según el intervalo, vibrato en pausa, leve caída de presión del arco, roce del dedo y pasada de afinación al llegar). Portamento hasta 800 ms (por defecto 120).
 - [x] Piano roll cómodo: barra de una sola fila (4 herramientas fijas a la izquierda, el resto se desplaza), fila de acciones aparte y ocultable, ayuda como globo que se esconde sola, modo apaisado compacto. Alto de herramientas en teléfono vertical: 263 → 98 px (grilla 420 → 585 px). Ninguna herramienta eliminada.
 - [x] Contenido demo: el SoundFont de ejemplo ahora apunta al nuevo archivo de Drive (app.js y catalog.json).
+- [x] Archivos: gm.sf2 (el SoundFont GM de la app) se deja solo en la carpeta SoundFonts del work folder; tocar cualquier .sf2 lo carga en un SF2 Player (lo crea si no hay) y abre su ventana en el Channel Rack.
