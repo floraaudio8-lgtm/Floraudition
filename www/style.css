@@ -491,3 +491,30 @@ button:disabled{box-shadow:none}
 @media (max-height:520px){.rmid .rhint{font-size:10px;padding:4px 10px;bottom:4px}}
 .rghost{position:absolute;inset:0;pointer-events:none}
 .rgn{position:absolute;border-radius:3px;background:hsla(var(--h),50%,55%,.22);border:1px solid hsla(var(--h),50%,70%,.45);box-sizing:border-box}
+
+/* ===== 3x Osc: aspecto metálico gris ===== */
+.o3skin{background:linear-gradient(#a3abb3,#8b939b 60%,#7b838b);border:2px solid #4b525a;border-radius:10px;padding:6px 6px 0;box-shadow:inset 0 1px 0 #fff6,0 3px 8px #0007;overflow:hidden}
+.o3row{display:flex;align-items:center;gap:4px;padding:6px 0;border-bottom:2px solid #6d757d;box-shadow:0 1px 0 #ffffff40;position:relative}
+.o3tab{flex:0 0 22px;align-self:stretch;display:flex;align-items:center;justify-content:center;font:italic 700 24px Georgia,serif;color:#e9edf0;background:linear-gradient(90deg,#4c545c,#5f676f);clip-path:polygon(0 0,70% 0,100% 50%,70% 100%,0 100%);margin-left:-6px;padding-right:4px;text-shadow:0 1px 2px #000}
+.o3w{flex:0 0 64px;display:grid;grid-template-columns:repeat(2,30px);gap:4px}
+.o3wb{width:30px;height:30px;min-height:0;padding:3px;border:0;border-radius:50%;background:transparent;color:#3d444b}
+.o3wb svg{width:100%;height:100%}
+.o3wb.on{background:radial-gradient(#6b6355,#4a4337);color:#ffc24a;box-shadow:inset 0 0 0 2px #cfa04a,0 0 6px #ffb52e66}
+.o3sl{flex:0 0 52px;display:flex;gap:4px}
+.vslw{display:flex;flex-direction:column;align-items:center;width:24px}
+.vslw label{font-size:6.5px;letter-spacing:-.2px;color:#e9edf0;text-shadow:0 1px 1px #0008;margin-top:2px;white-space:nowrap}
+.vsl{writing-mode:vertical-lr;direction:rtl;-webkit-appearance:slider-vertical;appearance:slider-vertical;width:22px;height:70px;margin:0;accent-color:#d0d5da}
+.o3kn{flex:1;display:flex;justify-content:space-around;align-items:center;min-width:0}
+.o3kn .knob{width:46px}
+.o3kn .kn{width:34px;height:34px;background:radial-gradient(circle at 35% 28%,#e2e6ea,#8c949c 55%,#4c535a);border:2px solid #3b4249}
+.o3kn .knob.big .kn{width:46px;height:46px}
+.o3kn .kn i{background:#222;box-shadow:none;height:10px}
+.o3kn .knob .kv{color:#20262b;font-weight:700;font-size:9px}
+.o3kn .knob label{color:#eef1f3;font-size:8px;letter-spacing:.3px;text-shadow:0 1px 1px #0008}
+.o3fm{grid-column:1/3}.o3fm .seg{width:64px}.o3fm .seg button{min-height:18px;font-size:9px;padding:0 3px 0 12px;flex:1}.o3fm .seg button::before{left:4px;width:5px;height:5px;margin-top:-2.5px}
+.o3foot{display:flex;align-items:center;justify-content:space-between;background:linear-gradient(#59616a,#4a5158);margin:0 -6px;padding:6px 10px}
+.o3rand .knob label{color:#e9edf0}.o3rand .knob .kv{color:#cfd5da}
+.o3logo{font:italic 400 34px Georgia,serif;color:#e8ecef;line-height:1}
+.o3logo small{display:block;font-size:13px;text-align:right;color:#9aa3ab}
+.o3rand .knob{width:auto;display:flex;align-items:center;gap:8px}.o3rand .knob .kn{width:34px;height:34px;margin:0}.o3rand .knob label{order:2;font-size:9px}.o3rand .knob .kv{display:none}
+.o3fm .seg{width:68px}.o3fm .seg button{font-size:8px;padding:0 1px 0 10px}.o3w{flex-basis:68px}

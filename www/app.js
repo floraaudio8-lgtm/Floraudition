@@ -224,6 +224,20 @@ function applyChannel(ch) {
 }
 function trackVoice(src) { voices++; src.addEventListener('ended', () => { voices = Math.max(0, voices - 1); }); }
 
+const PWC = {};
+function phaseWave(wave, ph) {                       // onda con fase inicial (serie de Fourier rotada), en caché
+  const key = wave + ':' + Math.round(ph * 64); if (PWC[key]) return PWC[key];
+  const N = 48, re = new Float32Array(N + 1), im = new Float32Array(N + 1), phi = 2 * Math.PI * Math.round(ph * 64) / 64;
+  for (let n = 1; n <= N; n++) {
+    let a = 0;
+    if (wave === 'sine') a = n === 1 ? 1 : 0;
+    else if (wave === 'sawtooth') a = (n % 2 ? 1 : -1) / n * (2 / Math.PI) * -1;
+    else if (wave === 'square') a = n % 2 ? 4 / (Math.PI * n) : 0;
+    else a = n % 2 ? (8 / (Math.PI * Math.PI)) * (((n - 1) / 2) % 2 ? -1 : 1) / (n * n) : 0;
+    re[n] = a * Math.sin(n * phi); im[n] = a * Math.cos(n * phi);
+  }
+  return (PWC[key] = ctx.createPeriodicWave(re, im));
+}
 function play3x(ch, note, t, dur, vel) {
   const p = ch.params, out = chNodes(ch).in;
   const env = ctx.createGain(), g = env.gain;
@@ -235,10 +249,11 @@ function play3x(ch, note, t, dur, vel) {
   const tEnd = Math.max(t + dur, tOn + 0.002);
   g.setTargetAtTime(0, tEnd, eR / 3 + 0.001);
   env.connect(out);
-  const freq = (i, n) => 440 * Math.pow(2, (n - 69 + p.osc[i].coarse + p.osc[i].fine / 100) / 12);
+  const freq = (i, n) => 440 * Math.pow(2, (n - 69 + p.osc[i].coarse + (p.osc[i].fine + (p.osc[i].det || 0)) / 100) / 12);
+  const setWave = (o, cfg) => { const ph = (cfg.ph || 0) + (p.prand || 0) * Math.random(); if (ph > 0.001) o.setPeriodicWave(phaseWave(cfg.wave, ph % 1)); else o.type = cfg.wave; };
   const stopAt = tEnd + eR * 2 + 0.1;
   const o0 = ctx.createOscillator();
-  o0.type = p.osc[0].wave; o0.frequency.value = freq(0, note);
+  setWave(o0, p.osc[0]); o0.frequency.value = freq(0, note);
   const mk = (o, cfg) => {
     const og = ctx.createGain(); og.gain.value = cfg.vol * 0.33;
     const pn = ctx.createStereoPanner(); pn.pan.value = cfg.pan;
@@ -248,7 +263,7 @@ function play3x(ch, note, t, dur, vel) {
   const list = [o0], mods = [];
   for (let i = 1; i < 3; i++) {
     const cfg = p.osc[i], o = ctx.createOscillator();
-    o.type = cfg.wave; o.frequency.value = freq(i, note);
+    setWave(o, cfg); o.frequency.value = freq(i, note);
     if (cfg.mode === 'fm') {
       const mg = ctx.createGain(); mg.gain.value = cfg.vol * freq(0, note) * 3;
       o.connect(mg); mg.connect(o0.frequency);
@@ -883,17 +898,42 @@ function keyboard(ch) {
 function build3x(ch) {
   const p = ch.params, ap = () => { applyChannel(ch); save(); };
   const root = h('div', { class: 'plug' });
+  const WI = {
+    sine: '<path d="M2 12c3-10 7-10 10 0s7 10 10 0"/>', square: '<path d="M3 18V6h7v12h7V6h4"/>',
+    triangle: '<path d="M2 18L8 6l8 12 6-12"/>', sawtooth: '<path d="M2 18L12 6v12L22 6"/>' };
+  const wsvg = (w) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' + WI[w] + '</svg>';
+  const slider = (label, o, key, min, max, fmtF) => {
+    const inp = h('input', { type: 'range', class: 'vsl', min, max, step: key === 'ph' ? 0.01 : 1, value: o[key] || 0, 'aria-label': label });
+    inp.addEventListener('input', () => { o[key] = +inp.value; save(); });
+    inp.addEventListener('dblclick', () => { inp.value = 0; o[key] = 0; save(); });
+    return h('div', { class: 'vslw' }, inp, h('label', {}, label));
+  };
+  const panel = h('div', { class: 'o3skin' });
   p.osc.forEach((o, i) => {
-    const head = h('h4', {}, 'OSC ' + (i + 1),
-      i > 0 ? seg(['MIX', 'FM'], o.mode === 'fm' ? 1 : 0, (k) => { o.mode = k ? 'fm' : 'mix'; save(); }) : h('span'));
-    root.append(h('div', { class: 'box' }, head,
-      h('div', { class: 'wavesel' }, seg(['SIN', 'TRI', 'SAW', 'SQR'], WAVES.indexOf(o.wave), (k) => { o.wave = WAVES[k]; save(); })),
-      h('div', { class: 'krow' },
-        knob('Vol', { min: 0, max: 1, value: o.vol, def: 0.6, fmt: pct, onChange: v => { o.vol = v; save(); } }),
-        knob('Pan', { min: -1, max: 1, value: o.pan, def: 0, fmt: panF, onChange: v => { o.pan = v; save(); } }),
-        knob('Coarse', { min: -24, max: 24, value: o.coarse, step: 1, def: 0, fmt: v => (v > 0 ? '+' : '') + v + ' st', onChange: v => { o.coarse = v; save(); } }),
-        knob('Fine', { min: -100, max: 100, value: o.fine, step: 1, def: 0, fmt: v => (v > 0 ? '+' : '') + v + ' ct', onChange: v => { o.fine = v; save(); } }))));
+    const waves = h('div', { class: 'o3w' });
+    WAVES.forEach((w) => {
+      const b = h('button', { class: 'o3wb' + (o.wave === w ? ' on' : ''), 'aria-label': w });
+      b.innerHTML = wsvg(w);
+      b.onclick = () => { o.wave = w; save(); $$('.o3wb', waves).forEach(x => x.classList.toggle('on', x === b)); };
+      waves.append(b);
+    });
+    const big = (lab, opt) => { const k = knob(lab, opt); k.classList.add('big'); return k; };
+    const row = h('div', { class: 'o3row' },
+      h('div', { class: 'o3tab' }, String(i + 1)),
+      waves,
+      h('div', { class: 'o3sl' }, slider('PHASE', o, 'ph', 0, 1), slider('DETUN', o, 'det', -100, 100)),
+      h('div', { class: 'o3kn' },
+        big('COARSE', { min: -24, max: 24, value: o.coarse, step: 1, def: 0, fmt: v => (v > 0 ? '+' : '') + v, onChange: v => { o.coarse = v; save(); } }),
+        knob('FINE', { min: -100, max: 100, value: o.fine, step: 1, def: 0, fmt: v => String(v), onChange: v => { o.fine = v; save(); } }),
+        knob('PAN', { min: -1, max: 1, value: o.pan, def: 0, fmt: panF, onChange: v => { o.pan = v; save(); } }),
+        big('LEVEL', { min: 0, max: 1, value: o.vol, def: 0.6, fmt: pct, onChange: v => { o.vol = v; save(); } })));
+    if (i > 0) waves.append(h('div', { class: 'o3fm' }, seg(['MIX', 'FM'], o.mode === 'fm' ? 1 : 0, (k) => { o.mode = k ? 'fm' : 'mix'; save(); })));
+    panel.append(row);
   });
+  panel.append(h('div', { class: 'o3foot' },
+    h('div', { class: 'o3rand' }, knob('PHASE RAND', { min: 0, max: 1, value: p.prand || 0, def: 0, fmt: pct, onChange: v => { p.prand = v; save(); } })),
+    h('div', { class: 'o3logo' }, '3x Osc', h('small', {}, 'Flora'))));
+  root.append(panel);
   root.append(h('div', { class: 'box' }, h('h4', {}, 'ENVOLVENTE'),
     h('div', { class: 'krow' },
       knob('Attack', { min: 0, max: 1000, step: 1, curve: 2, value: p.a, def: 5, fmt: fmtMs, onChange: v => { p.a = v; save(); } }),
