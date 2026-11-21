@@ -519,3 +519,39 @@ button:disabled{box-shadow:none}
 .o3rand .knob{width:auto;display:flex;align-items:center;gap:8px}.o3rand .knob .kn{width:34px;height:34px;margin:0}.o3rand .knob label{order:2;font-size:9px}.o3rand .knob .kv{display:none}
 .o3fm .seg{width:68px}.o3fm .seg button{font-size:8px;padding:0 1px 0 10px}.o3w{flex-basis:68px}
 .o3w{grid-template-columns:repeat(3,22px);gap:2px;flex-basis:70px}.o3wb{width:22px;height:22px;padding:2px}.o3fm{grid-column:1/4}.o3fm .seg{width:68px}
+
+/* ===== SF2 Player: aspecto FL ===== */
+.sfskin{background:#59656f;border:2px solid #3e474f;border-radius:6px;padding:8px;box-shadow:inset 0 1px 0 #ffffff30;display:flex;flex-direction:column;gap:8px}
+.sfhead{display:flex;gap:6px;align-items:center;background:#6b7882;border-radius:6px;padding:5px;box-shadow:inset 0 0 0 1px #00000040}
+.sfico{min-width:40px;height:34px;padding:0 6px;border:1px solid #2f373e;border-radius:5px;background:linear-gradient(#7b8791,#5f6b75);color:#eef;font-weight:700;font-size:13px}
+.sfhead .sfname{flex:1;min-width:0;background:#4d5963;border:1px solid #38424a;border-radius:4px;padding:7px 8px;color:#e6ecf0;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sfrow{display:flex;gap:8px;background:#6b7882;border-radius:6px;padding:5px 6px;box-shadow:inset 0 0 0 1px #00000040}
+.sffld{display:flex;flex-direction:column}.sffld:last-child{flex:1;min-width:0}
+.sffld span{font-size:9px;color:#d8e0e6;font-weight:700;letter-spacing:.5px}
+.sfdisp{background:#3f4b54;border:1px solid #2c353c;border-radius:3px;padding:5px 7px;color:#e6ecf0;font-size:16px;min-height:20px;box-shadow:inset 0 1px 3px #0008}
+.sfdisp.num{min-width:34px;text-align:right}.sfdisp.nm{color:#ff9f2e;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sfgrid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sfp{background:#56626c;border:1px solid #444f58;border-radius:4px;padding:4px 6px 8px;position:relative;min-width:0}
+.sfpt{display:inline-block;background:#6a7782;color:#eef3f6;font-weight:700;font-size:13px;letter-spacing:.6px;padding:1px 8px;margin:-4px 0 6px -6px}
+.sfrv{display:flex;flex-direction:column;align-items:center;gap:6px}
+.sfled{background:none;border:0;color:#e0e6ea;font-size:10px;font-weight:700;display:flex;align-items:center;gap:5px;min-height:24px;padding:0}
+.sfled i{width:12px;height:12px;border-radius:50%;background:#2a3238;box-shadow:inset 0 1px 2px #000,0 0 0 2px #7b8791}
+.sfled.on i{background:#9be25f;box-shadow:0 0 6px #8fe65f,0 0 0 2px #7b8791}
+.sfk .kn{width:46px;height:46px;background:radial-gradient(circle at 35% 28%,#e2e6ea,#8c949c 55%,#4c535a);border:2px solid #2f373e}
+.sfk .kn i{background:#1b2025;box-shadow:none;height:10px}
+.sfk label{color:#eef3f6;font-weight:700;font-size:10px}.sfk .kv{color:#ffb55a}
+.sffaders{display:flex;justify-content:space-around;gap:2px}
+.sfxf{display:flex;flex-direction:column;align-items:center;width:40px}
+.sffval{font-size:8.5px;color:#ffb55a;height:12px;white-space:nowrap}
+.sfftr{position:relative;width:26px;height:120px;touch-action:none;margin:2px 0 12px}
+.sfftr::before{content:'';position:absolute;left:11px;top:0;bottom:0;width:4px;background:#2b3338;border-radius:2px;box-shadow:inset 0 1px 2px #000}
+.sffticks{position:absolute;left:0;right:0;top:0;bottom:0;background:repeating-linear-gradient(#0000 0 14px,#2b3338 14px 15px);opacity:.7}
+.sfffill{position:absolute;left:12px;bottom:0;width:2px;background:#e03030}
+.sffhd{position:absolute;left:0;width:26px;height:14px;border-radius:2px;background:linear-gradient(#7a828a,#3d444b);border:1px solid #15191c;box-shadow:0 2px 3px #0008}
+.sffhd::after{content:'';position:absolute;left:3px;right:3px;top:6px;height:2px;background:#d33}
+.sfxf label{font-size:11px;color:#eef3f6;font-weight:700}
+.sfp .envtog{margin-top:4px;justify-content:center}.sfp .envtog span{display:none}.sfp .seg button{font-size:8.5px;padding:0 4px 0 12px;min-height:24px}.sfp .seg button::before{left:3px;width:6px;height:6px;margin-top:-3px}
+.sfmisc{display:flex;justify-content:space-around;flex-wrap:wrap;gap:4px}
+.sflogo{margin-top:8px;text-align:right;font-size:12px;color:#3f4b54;font-weight:300;letter-spacing:1px}.sflogo b{font-weight:300;color:#7d8993}
+.sfpl{background:#4c5760;border-radius:4px;padding:6px}
+.sfmisc .knob{width:50px}.sfmisc{flex-wrap:nowrap}

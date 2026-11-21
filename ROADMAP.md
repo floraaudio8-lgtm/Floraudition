@@ -76,3 +76,4 @@ Pendiente, en este orden sugerido:
 - Flora Violin pulido: DSP más liviano (sin pow por muestra), ruido de crin + chiff de ataque, brillo según velocity, vibrato/deriva humanizados, cuerpo con 8 resonancias + pasa-altos, sala Schroeder, estéreo, sordina, pizzicato. Pendiente: polifonía y modo legato/poli.
 - 3x Osc: nueva interfaz metálica estilo FL (iconos de onda, sliders Phase/Detune, perillas Coarse/Fine/Pan/Level, Phase Rand). Pendiente: AM OSC 3, HQ, más formas (ruido/random).
 - 3x Osc: añadidos Ruido y Rounded Saw.
+- SF2 Player: nueva interfaz estilo Fruity Soundfont Player (cabecera, patch/bank/name, Reverb/Chorus, faders ADSR, Misc). Pendiente: LFO (DEL/AMT/SPD), HQ rendering, send-to.

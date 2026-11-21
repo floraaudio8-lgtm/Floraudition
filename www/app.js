@@ -985,7 +985,7 @@ function buildSf2(ch) {
   function choose(i) {
     const sf = SF.get(ch.id); if (!sf) return;
     p.preset = i; p.presetName = sf.presets[i].name;
-    sf.zones = sf.resolve(i);
+    sf.zones = sf.resolve(i); paintPatch();
     $$('.pr', list).forEach(r => r.classList.toggle('on', +r.dataset.i === i));
     status.textContent = sf.presets[i].name + ' — ' + sf.zones.length + ' zonas';
     save();
@@ -1006,37 +1006,63 @@ function buildSf2(ch) {
   fileIn.addEventListener('change', () => { if (fileIn.files[0]) load(fileIn.files[0]); fileIn.value = ''; });
   filter.addEventListener('input', renderList);
 
-  root.append(h('div', { class: 'box' },
-    h('div', { class: 'sfbar' }, h('button', { onclick: () => fileIn.click() }, '📂 Cargar .sf2'),
-      h('button', { title: 'Volver al SoundFont GM por defecto', onclick: () => { SF.delete(ch.id); p.sfDefault = true; p.preset = -1; status.textContent = 'Cargando…'; startDefault(); } }, 'GM'),
-      name, fileIn),
-    status, filter, list));
-  const envSf = h('div', { class: 'krow' },
-    knob('Attack', { min: 0, max: 1000, step: 1, curve: 2, value: p.a, def: 0, fmt: fmtSf, onChange: v => { p.a = v; save(); } }),
-    knob('Decay', { min: 0, max: 1000, step: 1, curve: 2, value: p.d, def: 0, fmt: fmtSf, onChange: v => { p.d = v; save(); } }),
-    knob('Sustain', { min: 0, max: 1000, step: 1, value: p.s, def: 0, fmt: v => v < 1 ? 'SF2' : '-' + (v / 10).toFixed(1) + ' dB', onChange: v => { p.s = v; save(); } }),
-    knob('Release', { min: 0, max: 1000, step: 1, curve: 2, value: p.r, def: 0, fmt: fmtSf, onChange: v => { p.r = v; save(); } }));
-  const envMan = h('div', { class: 'krow' },
-    knob('Attack', { min: 0, max: 1000, step: 1, curve: 2, value: p.ma, def: 5, fmt: fmtMs, onChange: v => { p.ma = v; save(); } }),
-    knob('Decay', { min: 0, max: 1000, step: 1, curve: 2, value: p.md, def: 250, fmt: fmtMs, onChange: v => { p.md = v; save(); } }),
-    knob('Sustain', { min: 0, max: 1000, step: 1, value: p.ms, def: 800, fmt: v => Math.round(v / 10) + '%', onChange: v => { p.ms = v; save(); } }),
-    knob('Release', { min: 0, max: 1000, step: 1, curve: 2, value: p.mr, def: 250, fmt: fmtMs, onChange: v => { p.mr = v; save(); } }));
-  const paintEnv = () => { envSf.style.display = p.envMan ? 'none' : ''; envMan.style.display = p.envMan ? '' : 'none'; };
-  root.append(h('div', { class: 'box' }, h('h4', {}, 'SOUNDFONT'),
-    h('div', { class: 'krow' },
-      knob('Pitch', { min: -12, max: 12, step: 1, value: p.pitch, def: 0, fmt: v => (v > 0 ? '+' : '') + v + ' st', onChange: v => { p.pitch = v; save(); } }),
-      knob('Cutoff', { min: 0, max: 1, value: p.cut, def: 1, fmt: v => { const f = Math.round(20 * Math.pow(1000, v)); return f >= 1000 ? (f / 1000).toFixed(1) + ' kHz' : f + ' Hz'; }, onChange: v => { p.cut = v; ap(); } }),
-      knob('Reson.', { min: 0, max: 1, value: p.res, def: 0, fmt: pct, onChange: v => { p.res = v; ap(); } }),
-    ),
-    h('div', { class: 'envtog' }, h('span', {}, 'Envolvente'), seg(['SoundFont', 'Manual (mín. 0)'], p.envMan ? 1 : 0, (i) => { p.envMan = i === 1; paintEnv(); save(); })),
-    envSf, envMan));
+  const mkDisp = (cls) => h('div', { class: 'sfdisp ' + cls });
+  const dPatch = mkDisp('num'), dBank = mkDisp('num'), dName = mkDisp('nm');
+  const paintPatch = () => {
+    const sf = SF.get(ch.id), pr = sf && sf.presets[p.preset];
+    dPatch.textContent = pr ? pr.num : '–'; dBank.textContent = pr ? pr.bank : '–'; dName.textContent = pr ? pr.name : (p.presetName || '—');
+  };
+  const fld = (lab, d) => h('div', { class: 'sffld' }, h('span', {}, lab), d);
+  const sfPanel = (title, ...kids) => h('div', { class: 'sfp' }, h('div', { class: 'sfpt' }, title), ...kids);
+  const led = (label, on, fn) => { const b = h('button', { class: 'sfled' + (on ? ' on' : ''), onclick: () => { b.classList.toggle('on'); fn && fn(b.classList.contains('on')); } }, h('i'), label); return b; };
+  const bigK = (lab, o) => { const k = knob(lab, o); k.classList.add('sfk'); return k; };
+  const fader = (lab, o) => {
+    const fill = h('div', { class: 'sfffill' }), hd = h('div', { class: 'sffhd' }), tr = h('div', { class: 'sfftr' }, h('div', { class: 'sffticks' }), fill, hd);
+    const val = h('div', { class: 'sffval' });
+    let v = o.value;
+    const toU = (x) => Math.pow(clamp(x / 1000, 0, 1), 1 / o.curve), fromU = (u) => 1000 * Math.pow(clamp(u, 0, 1), o.curve);
+    const paint = () => { const u = toU(v); fill.style.height = (u * 100) + '%'; hd.style.bottom = 'calc(' + (u * 100) + '% - 7px)'; val.textContent = o.fmt(v); };
+    const move = (e) => { const r = tr.getBoundingClientRect(); v = Math.round(fromU(1 - (e.clientY - r.top) / r.height)); paint(); o.onChange(v); };
+    tr.addEventListener('pointerdown', (e) => { tr.setPointerCapture(e.pointerId); move(e); });
+    tr.addEventListener('pointermove', (e) => { if (tr.hasPointerCapture(e.pointerId)) move(e); });
+    tr.addEventListener('dblclick', () => { v = o.def; paint(); o.onChange(v); });
+    paint();
+    return h('div', { class: 'sfxf' }, val, tr, h('label', {}, lab));
+  };
+  const faders = h('div', { class: 'sffaders' });
+  const paintEnv = () => {
+    faders.innerHTML = '';
+    const man = p.envMan, k = man ? ['ma', 'md', 'ms', 'mr'] : ['a', 'd', 's', 'r'], dflt = man ? [5, 250, 800, 250] : [0, 0, 0, 0];
+    const ms = (v) => man ? fmtMs(v) : fmtSf(v);
+    [['A', 0, 2, ms], ['D', 1, 2, ms], ['S', 2, 1, man ? (v) => Math.round(v / 10) + '%' : (v) => v < 1 ? 'SF2' : '-' + (v / 10).toFixed(1) + ' dB'], ['R', 3, 2, ms]].forEach(([lab, j, curve, fmt]) =>
+      faders.append(fader(lab, { value: p[k[j]], def: dflt[j], curve, fmt, onChange: v => { p[k[j]] = v; save(); } })));
+  };
+  root.append(h('div', { class: 'sfskin' },
+    h('div', { class: 'sfhead' },
+      h('button', { class: 'sfico', 'aria-label': 'Cargar .sf2', onclick: () => fileIn.click() }, '📂'), name,
+      h('button', { class: 'sfico', title: 'Volver al SoundFont GM por defecto', onclick: () => { SF.delete(ch.id); p.sfDefault = true; p.preset = -1; status.textContent = 'Cargando…'; startDefault(); } }, 'GM'), fileIn),
+    h('div', { class: 'sfrow' }, fld('PATCH', dPatch), fld('BANK', dBank), fld('NAME', dName)),
+    h('div', { class: 'sfgrid2' },
+      sfPanel('REVERB', h('div', { class: 'sfrv' }, led('BUILT-IN', true), bigK('LEVEL', { min: 0, max: 1, value: p.rev || 0, def: 0.12, fmt: pct, onChange: v => { p.rev = v; ap(); } }))),
+      sfPanel('CHORUS', h('div', { class: 'sfrv' }, led('BUILT-IN', true), bigK('LEVEL', { min: 0, max: 1, value: p.chor || 0, def: 0, fmt: pct, onChange: v => { p.chor = v; ap(); } })))),
+    h('div', { class: 'sfgrid2' },
+      sfPanel('ENVELOPE', faders, h('div', { class: 'envtog' }, seg(['SoundFont', 'Manual'], p.envMan ? 1 : 0, (i) => { p.envMan = i === 1; paintEnv(); save(); }))),
+      sfPanel('MISC', h('div', { class: 'sfmisc' },
+        bigK('CUT', { min: 0, max: 1, value: p.cut, def: 1, fmt: v => { const f = Math.round(20 * Math.pow(1000, v)); return f >= 1000 ? (f / 1000).toFixed(1) + 'k' : f + ''; }, onChange: v => { p.cut = v; ap(); } }),
+        bigK('RES', { min: 0, max: 1, value: p.res, def: 0, fmt: pct, onChange: v => { p.res = v; ap(); } }),
+        bigK('PITCH', { min: -12, max: 12, step: 1, value: p.pitch, def: 0, fmt: v => (v > 0 ? '+' : '') + v, onChange: v => { p.pitch = v; save(); } })),
+        h('div', { class: 'sflogo' }, 'SOUNDFONT ', h('b', {}, 'PLAYER')))),
+    h('div', { class: 'sfpl' }, status, filter, list)));
   paintEnv();
-  root.append(h('div', { class: 'box' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
+  root.append(h('div', { class: 'box' }, h('h4', {}, 'CANAL'), h('div', { class: 'krow' },
+    knob('Vol', { min: 0, max: 1, value: p.vol, def: 0.8, fmt: pct, onChange: v => { p.vol = v; ap(); } }),
+    knob('Pan', { min: -1, max: 1, value: p.pan, def: 0, fmt: panF, onChange: v => { p.pan = v; ap(); } }),
+    knob('Nota pasos', { min: 24, max: 96, step: 1, value: ch.defPitch, def: 60, fmt: noteName, onChange: v => { ch.defPitch = v; save(); } })), insertSelect(ch)));
   root.append(keyboard(ch));
   function showLoaded() {
     const sf = SF.get(ch.id); if (!sf) return;
     name.textContent = p.sfName;
-    renderList();
+    renderList(); paintPatch();
     status.textContent = (p.presetName || '') + (sf.zones ? ' — ' + sf.zones.length + ' zonas' : '');
     const row = $('.pr.on', list); if (row) row.scrollIntoView({ block: 'center' });
   }
