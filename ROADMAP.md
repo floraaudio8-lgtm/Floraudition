@@ -73,3 +73,4 @@ Pendiente, en este orden sugerido:
 - [x] Contenido demo: el SoundFont de ejemplo ahora apunta al nuevo archivo de Drive (app.js y catalog.json).
 - [x] Archivos: gm.sf2 (el SoundFont GM de la app) se deja solo en la carpeta SoundFonts del work folder; tocar cualquier .sf2 lo carga en un SF2 Player (lo crea si no hay) y abre su ventana en el Channel Rack.
 - [x] Piano roll: rango completo C0–B10 (132 filas, abre centrado en tus notas) y botón 'Fantasma' (muestra tenues las notas de los otros canales del pattern). Pendiente piano roll: carriles de control (pan, cutoff…), arpegiador, herramientas (cortar, pintar, mute de notas), grupos de notas, propiedades por nota.
+- Flora Violin pulido: DSP más liviano (sin pow por muestra), ruido de crin + chiff de ataque, brillo según velocity, vibrato/deriva humanizados, cuerpo con 8 resonancias + pasa-altos, sala Schroeder, estéreo, sordina, pizzicato. Pendiente: polifonía y modo legato/poli.
