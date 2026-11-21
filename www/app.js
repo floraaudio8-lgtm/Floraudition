@@ -1865,8 +1865,8 @@ function buildFiles() { renderFiles(); }
 const CATALOG_URL = 'https://raw.githubusercontent.com/floraaudio8-lgtm/Floraudition/main/catalog.json';
 const DEMO_ITEMS = [
   { name: 'Proyecto demo', desc: 'Acordes, bajo y melodía listos para tocar (en modo SONG).', kind: 'local' },
-  { name: 'SoundFont de ejemplo', desc: 'Se descarga a la carpeta SoundFonts (necesita internet).', kind: 'sf2', file: 'soundfont.sf2',
-    url: 'https://drive.google.com/file/d/1BgJT8jsMQX1qL0g7LixP7QqcOQ57kXUb/view' }
+  { name: 'SoundFont demo', desc: 'Se descarga a la carpeta SoundFonts (necesita internet).', kind: 'sf2', file: 'soundfont_demo.sf2',
+    url: 'https://drive.google.com/file/d/1TTXeokZukBcFtWTY8PTzANzVTTKr5GVN/view?usp=drivesdk' }
 ];
 const driveUrl = (u) => { const g = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/) || u.match(/drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([\w-]+)/); return g ? 'https://drive.usercontent.google.com/download?id=' + g[1] + '&export=download&confirm=t' : u; };
 async function openDemo() {
