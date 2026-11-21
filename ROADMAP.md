@@ -77,3 +77,4 @@ Pendiente, en este orden sugerido:
 - 3x Osc: nueva interfaz metálica estilo FL (iconos de onda, sliders Phase/Detune, perillas Coarse/Fine/Pan/Level, Phase Rand). Pendiente: AM OSC 3, HQ, más formas (ruido/random).
 - 3x Osc: añadidos Ruido y Rounded Saw.
 - SF2 Player: nueva interfaz estilo Fruity Soundfont Player (cabecera, patch/bank/name, Reverb/Chorus, faders ADSR, Misc). Pendiente: LFO (DEL/AMT/SPD), HQ rendering, send-to.
+- Flora Valve: aspecto Deluxe Reverb (tolex negro, panel de perillas, tela plateada).

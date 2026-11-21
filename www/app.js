@@ -2344,7 +2344,7 @@ function openFx(i, k) {
   const cfg = mixCfg(i), s = cfg.fx[k]; if (!s) return;
   const def = FXTYPES[s.type], row = fxKnobs(i, k);
   const body = def.skin === 'amp'
-    ? h('div', { class: 'ampface' }, h('div', { class: 'amphead' }, h('b', {}, 'Flora Valve'), h('small', {}, def.subtitle)), row)
+    ? h('div', { class: 'ampface' }, h('div', { class: 'amphead' }, h('small', {}, 'VALVE AMP'), h('i', {}, def.subtitle), h('span', { class: 'amplamp' })), h('div', { class: 'amppanel' }, row), h('div', { class: 'ampgrille' }, h('div', { class: 'amplogo' }, 'Flora')))
     : h('div', { class: 'box' }, row);
   sheet(def.label + ' · ' + (i === 0 ? 'Master' : cfg.name), body);
 }
@@ -2607,7 +2607,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__daw = { prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__daw = { openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {

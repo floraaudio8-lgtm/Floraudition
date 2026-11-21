@@ -555,3 +555,23 @@ button:disabled{box-shadow:none}
 .sflogo{margin-top:8px;text-align:right;font-size:12px;color:#3f4b54;font-weight:300;letter-spacing:1px}.sflogo b{font-weight:300;color:#7d8993}
 .sfpl{background:#4c5760;border-radius:4px;padding:6px}
 .sfmisc .knob{width:50px}.sfmisc{flex-wrap:nowrap}
+
+/* ===== Flora Valve: estética Deluxe Reverb (tolex negro, panel, tela plateada) ===== */
+.ampface{background:#141414 url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='6'><rect width='6' height='6' fill='%23161616'/><circle cx='1.5' cy='1.5' r='.8' fill='%23232323'/><circle cx='4.5' cy='4.5' r='.8' fill='%23202020'/></svg>");border:3px solid #0b0b0b;border-radius:6px;padding:8px 8px 10px;box-shadow:inset 0 0 0 2px #000,0 3px 10px #000a}
+.amphead{display:flex;align-items:center;justify-content:space-between;background:none;color:#cfd3d6;margin:0 0 4px;padding:0 4px;box-shadow:none}
+.amphead small{font-size:9px;letter-spacing:.2em}.amphead i{font:italic 600 13px Georgia,serif;color:#e8eaec}
+.amplamp{width:12px;height:12px;border-radius:50%;background:radial-gradient(#ff8a7a,#d41a12 60%,#6b0a06);box-shadow:0 0 8px #ff2a1a,0 0 0 2px #8a8f94}
+.amppanel{background:#0c0c0c;border:2px solid #3a3d40;border-radius:3px;padding:8px 4px 6px;box-shadow:inset 0 0 0 1px #000}
+.amppanel .knob{width:52px}
+.amppanel .kn{width:38px;height:38px;background:radial-gradient(circle at 35% 28%,#f2f4f5,#9aa1a7 45%,#3d4247);border:2px solid #1a1c1e;box-shadow:0 2px 3px #000}
+.amppanel .kn i{background:#111;box-shadow:none;height:10px}
+.amppanel .knob label{color:#f1f1f1;font-size:8.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.amppanel .knob .kv{color:#bfc5ca;font-size:8.5px}
+.ampgrille{margin-top:6px;height:150px;border:2px solid #050505;position:relative;overflow:hidden;
+  background:
+   repeating-linear-gradient(90deg,#0000 0 2px,#00000073 2px 3px,#0000 3px 5px),
+   repeating-linear-gradient(0deg,#0000 0 2px,#0000006b 2px 3px,#0000 3px 5px),
+   repeating-linear-gradient(45deg,#e2e4e0 0 2px,#8b8e8a 2px 4px),
+   #c8cac6;box-shadow:inset 0 0 14px #0009}
+.amplogo{position:absolute;left:14px;top:12px;font:italic 700 40px 'Brush Script MT','Segoe Script',Georgia,serif;color:#fff;text-shadow:-1.5px -1.5px 0 #000,1.5px -1.5px 0 #000,-1.5px 1.5px 0 #000,1.5px 1.5px 0 #000,3px 3px 0 #000;transform:rotate(-5deg)}
+.amptag{position:absolute;right:10px;bottom:6px;font:italic 11px Georgia,serif;color:#222;background:#e8e8e4cc;padding:0 6px;border-radius:2px}
