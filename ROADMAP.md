@@ -75,3 +75,4 @@ Pendiente, en este orden sugerido:
 - [x] Piano roll: rango completo C0–B10 (132 filas, abre centrado en tus notas) y botón 'Fantasma' (muestra tenues las notas de los otros canales del pattern). Pendiente piano roll: carriles de control (pan, cutoff…), arpegiador, herramientas (cortar, pintar, mute de notas), grupos de notas, propiedades por nota.
 - Flora Violin pulido: DSP más liviano (sin pow por muestra), ruido de crin + chiff de ataque, brillo según velocity, vibrato/deriva humanizados, cuerpo con 8 resonancias + pasa-altos, sala Schroeder, estéreo, sordina, pizzicato. Pendiente: polifonía y modo legato/poli.
 - 3x Osc: nueva interfaz metálica estilo FL (iconos de onda, sliders Phase/Detune, perillas Coarse/Fine/Pan/Level, Phase Rand). Pendiente: AM OSC 3, HQ, más formas (ruido/random).
+- 3x Osc: añadidos Ruido y Rounded Saw.

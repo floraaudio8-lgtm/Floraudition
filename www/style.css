@@ -518,3 +518,4 @@ button:disabled{box-shadow:none}
 .o3logo small{display:block;font-size:13px;text-align:right;color:#9aa3ab}
 .o3rand .knob{width:auto;display:flex;align-items:center;gap:8px}.o3rand .knob .kn{width:34px;height:34px;margin:0}.o3rand .knob label{order:2;font-size:9px}.o3rand .knob .kv{display:none}
 .o3fm .seg{width:68px}.o3fm .seg button{font-size:8px;padding:0 1px 0 10px}.o3w{flex-basis:68px}
+.o3w{grid-template-columns:repeat(3,22px);gap:2px;flex-basis:70px}.o3wb{width:22px;height:22px;padding:2px}.o3fm{grid-column:1/4}.o3fm .seg{width:68px}

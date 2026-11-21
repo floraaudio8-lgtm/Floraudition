@@ -91,7 +91,7 @@ if (S.channels.some(c => !PLUGINS[c.type])) {                 // proyectos con p
   S.channels = S.channels.filter(c => !gone.has(c.id));
   for (const p of Object.values(S.patterns)) gone.forEach(id => delete p.notes[id]);
 }
-const WAVES = ['sine', 'triangle', 'sawtooth', 'square'];
+const WAVES = ['sine', 'triangle', 'sawtooth', 'square', 'rsaw', 'noise'];
 function defParams(type) {
   if (type === 'violin') return violinParams();
   if (type === 'osc3') return {
@@ -231,12 +231,24 @@ function phaseWave(wave, ph) {                       // onda con fase inicial (s
   for (let n = 1; n <= N; n++) {
     let a = 0;
     if (wave === 'sine') a = n === 1 ? 1 : 0;
+    else if (wave === 'rsaw') a = (n % 2 ? 1 : -1) / n * (2 / Math.PI) * -1 * Math.exp(-Math.pow(n / 7, 2));
     else if (wave === 'sawtooth') a = (n % 2 ? 1 : -1) / n * (2 / Math.PI) * -1;
     else if (wave === 'square') a = n % 2 ? 4 / (Math.PI * n) : 0;
     else a = n % 2 ? (8 / (Math.PI * Math.PI)) * (((n - 1) / 2) % 2 ? -1 : 1) / (n * n) : 0;
     re[n] = a * Math.sin(n * phi); im[n] = a * Math.cos(n * phi);
   }
   return (PWC[key] = ctx.createPeriodicWave(re, im));
+}
+let NOISEBUF = null;
+function noiseSrc() {                                // ruido blanco en bucle; 'frequency' es un parámetro ficticio (el ruido no tiene tono)
+  if (!NOISEBUF || NOISEBUF.sampleRate !== ctx.sampleRate) {
+    NOISEBUF = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = NOISEBUF.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const src = ctx.createBufferSource(); src.buffer = NOISEBUF; src.loop = true;
+  src.loopStart = Math.random() * 1.5; src.start0 = src.start;
+  const dummy = ctx.createGain(); src.frequency = dummy.gain;
+  return src;
 }
 function play3x(ch, note, t, dur, vel) {
   const p = ch.params, out = chNodes(ch).in;
@@ -250,9 +262,10 @@ function play3x(ch, note, t, dur, vel) {
   g.setTargetAtTime(0, tEnd, eR / 3 + 0.001);
   env.connect(out);
   const freq = (i, n) => 440 * Math.pow(2, (n - 69 + p.osc[i].coarse + (p.osc[i].fine + (p.osc[i].det || 0)) / 100) / 12);
-  const setWave = (o, cfg) => { const ph = (cfg.ph || 0) + (p.prand || 0) * Math.random(); if (ph > 0.001) o.setPeriodicWave(phaseWave(cfg.wave, ph % 1)); else o.type = cfg.wave; };
+  const setWave = (o, cfg) => { if (cfg.wave === 'rsaw') { o.setPeriodicWave(phaseWave('rsaw', ((cfg.ph || 0) + (p.prand || 0) * Math.random()) % 1)); return; } if (cfg.wave === 'noise') return; const ph = (cfg.ph || 0) + (p.prand || 0) * Math.random(); if (ph > 0.001) o.setPeriodicWave(phaseWave(cfg.wave, ph % 1)); else o.type = cfg.wave; };
   const stopAt = tEnd + eR * 2 + 0.1;
-  const o0 = ctx.createOscillator();
+  const mkO = (cfg) => cfg.wave === 'noise' ? noiseSrc() : ctx.createOscillator();
+  const o0 = mkO(p.osc[0]);
   setWave(o0, p.osc[0]); o0.frequency.value = freq(0, note);
   const mk = (o, cfg) => {
     const og = ctx.createGain(); og.gain.value = cfg.vol * 0.33;
@@ -262,7 +275,7 @@ function play3x(ch, note, t, dur, vel) {
   mk(o0, p.osc[0]);
   const list = [o0], mods = [];
   for (let i = 1; i < 3; i++) {
-    const cfg = p.osc[i], o = ctx.createOscillator();
+    const cfg = p.osc[i], o = mkO(cfg);
     setWave(o, cfg); o.frequency.value = freq(i, note);
     if (cfg.mode === 'fm') {
       const mg = ctx.createGain(); mg.gain.value = cfg.vol * freq(0, note) * 3;
@@ -273,7 +286,7 @@ function play3x(ch, note, t, dur, vel) {
   }
   trackVoice(o0);
   o0.addEventListener('ended', () => env.disconnect());
-  for (const o of list) { o.start(t); o.stop(stopAt); }
+  for (const o of list) { if (o.loop) o.start(t, Math.random() * 1.5); else o.start(t); o.stop(stopAt); }
   let cur = note;
   return {
     // desliza el tono de la nota que está sonando hasta n2 (slide)
@@ -900,7 +913,7 @@ function build3x(ch) {
   const root = h('div', { class: 'plug' });
   const WI = {
     sine: '<path d="M2 12c3-10 7-10 10 0s7 10 10 0"/>', square: '<path d="M3 18V6h7v12h7V6h4"/>',
-    triangle: '<path d="M2 18L8 6l8 12 6-12"/>', sawtooth: '<path d="M2 18L12 6v12L22 6"/>' };
+    triangle: '<path d="M2 18L8 6l8 12 6-12"/>', rsaw: '<path d="M2 18C6 18 9 6 12 6v12c3 0 6-12 10-12"/>', noise: '<path d="M2 12l2-6 2 12 2-9 2 8 2-12 2 14 2-10 2 7 2-5"/>', sawtooth: '<path d="M2 18L12 6v12L22 6"/>' };
   const wsvg = (w) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' + WI[w] + '</svg>';
   const slider = (label, o, key, min, max, fmtF) => {
     const inp = h('input', { type: 'range', class: 'vsl', min, max, step: key === 'ph' ? 0.01 : 1, value: o[key] || 0, 'aria-label': label });
