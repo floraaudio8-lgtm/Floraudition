@@ -631,3 +631,4 @@ button:disabled{box-shadow:none}
 .pedxtoe{position:absolute;top:4px;bottom:4px;left:calc(var(--pos) - 7px);width:14px;border-radius:5px;background:linear-gradient(#e5e8eb,#8f979e);box-shadow:0 2px 4px #000a}
 .pedx.off{opacity:.55}.pedxl,.pedxr{position:absolute;bottom:3px;font-size:8px;font-weight:700;color:#8b949c}.pedxl{left:6px}.pedxr{right:6px}
 .pexhid{display:none!important}
+.detout{flex-wrap:wrap}.detout small{width:100%}.rchip.det{width:100%}

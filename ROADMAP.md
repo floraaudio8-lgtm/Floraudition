@@ -88,3 +88,4 @@ Pendiente, en este orden sugerido:
 - LFO por canal (apartado propio al final de cada plugin): formas seno/triángulo/sierra/cuadrada/aleatoria, Rate libre o sync al tempo, destino Pitch (st), Pan y Volumen; automatizable. Pendiente: LFO de pitch para el violín, retrigger/fase, más destinos (cutoff).
 - Flora Valve: hasta 2 módulos en serie (vacío / Deluxe Reverb / pedalera) con selector y ✕ Quitar por módulo; parámetros independientes por módulo; se migran proyectos con un solo módulo.
 - Flora Pedal: pedal de expresión (HEEL–TOE) en modo WAH o VOL, con botón PEDAL FX on/off; posición, on/off y modo automatizables (mantener presionado).
+- Escala: botón 'Detectar escala' (analiza las notas del pattern y propone las 4 tonalidades más parecidas) + 10 escalas nuevas (modos, menor armónica/melódica, pentatónicas, blues).

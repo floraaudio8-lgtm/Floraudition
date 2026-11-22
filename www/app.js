@@ -1467,7 +1467,22 @@ function openRoll(ch) {
   const CHORDS = [['Acorde', []], ['Mayor', [4, 7]], ['Menor', [3, 7]], ['7ma', [4, 7, 10]], ['Min7', [3, 7, 10]], ['Sus4', [5, 7]]];
   const sel = new Set();                                              // notas seleccionadas
   /* escala: S.ui.scale = { root: 0..11 (C=0), type: 'off'|'maj'|'min', snap: bool } */
-  const SCALES = { maj: [0, 2, 4, 5, 7, 9, 11], min: [0, 2, 3, 5, 7, 8, 10] };
+  const SCALES = { maj: [0, 2, 4, 5, 7, 9, 11], min: [0, 2, 3, 5, 7, 8, 10], dor: [0, 2, 3, 5, 7, 9, 10], phr: [0, 1, 3, 5, 7, 8, 10], lyd: [0, 2, 4, 6, 7, 9, 11], mix: [0, 2, 4, 5, 7, 9, 10],
+    loc: [0, 1, 3, 5, 6, 8, 10], hmin: [0, 2, 3, 5, 7, 8, 11], mmin: [0, 2, 3, 5, 7, 9, 11], pmaj: [0, 2, 4, 7, 9], pmin: [0, 3, 5, 7, 10], blues: [0, 3, 5, 6, 7, 10] };
+  const SCALE_NAMES = { maj: 'Mayor', min: 'Menor', dor: 'Dórica', phr: 'Frigia', lyd: 'Lidia', mix: 'Mixolidia', loc: 'Locria', hmin: 'Menor armónica', mmin: 'Menor melódica', pmaj: 'Pentatónica mayor', pmin: 'Pentatónica menor', blues: 'Blues' };
+  function detectScale(list) {                         // histograma de alturas (por duración y velocity) → escala/tonalidad más parecida
+    const hist = new Array(12).fill(0); let tot = 0;
+    for (const n of list) { const w = Math.max(0.25, n.l) * (0.5 + (n.v == null ? 0.8 : n.v) * 0.5); hist[((n.p % 12) + 12) % 12] += w; tot += w; }
+    if (!tot) return [];
+    const res = [];
+    for (let r = 0; r < 12; r++) for (const k in SCALES) {
+      const set = new Set(SCALES[k].map(x => (x + r) % 12)); let inn = 0; for (let pc = 0; pc < 12; pc++) if (set.has(pc)) inn += hist[pc];
+      const tonic = hist[r] / tot, fifth = hist[(r + 7) % 12] / tot, third = Math.max(hist[(r + 3) % 12], hist[(r + 4) % 12]) / tot;
+      const pen = k === 'maj' || k === 'min' ? 0 : 0.035 + (SCALES[k].length < 7 ? 0.02 : 0);   // a igualdad de ajuste se prefiere mayor/menor
+      res.push({ root: r, type: k, fit: inn / tot, score: inn / tot + 0.25 * tonic + 0.1 * fifth + 0.08 * third - pen });
+    }
+    return res.sort((a, b) => b.score - a.score).slice(0, 4);
+  }
   const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   const sc = () => S.ui.scale || (S.ui.scale = { root: 0, type: 'off', snap: false });
   const scaleOn = () => sc().type !== 'off';
@@ -1774,19 +1789,28 @@ function openRoll(ch) {
   const bScSnap = h('button', { class: 'rchip', 'aria-label': 'Scale snap', onclick: () => { sc().snap = !sc().snap; save(); updScale(); } }, 'Scale snap');
   function updScale() {
     const c = sc();
-    bScale.textContent = scaleOn() ? NOTE_NAMES[c.root] + (c.type === 'maj' ? ' mayor' : ' menor') : 'Escala';
+    bScale.textContent = scaleOn() ? NOTE_NAMES[c.root] + ' ' + (SCALE_NAMES[c.type] || '').toLowerCase() : 'Escala';
     bScale.classList.toggle('on', scaleOn());
     bScSnap.classList.toggle('on', !!c.snap);
     bScSnap.disabled = !scaleOn();
   }
   function openScale() {
     const rootBtns = NOTE_NAMES.map((n, i) => h('button', { class: 'rchip' + (sc().root === i ? ' on' : ''), onclick: () => { sc().root = i; if (!scaleOn()) sc().type = 'maj'; refresh(); } }, n));
-    const typeBtns = [['off', 'Sin escala'], ['maj', 'Mayor'], ['min', 'Menor']].map(([v, t]) =>
+    const typeBtns = [['off', 'Sin escala'], ...Object.entries(SCALE_NAMES)].map(([v, t]) =>
       h('button', { class: 'rchip' + (sc().type === v ? ' on' : ''), onclick: () => { sc().type = v; refresh(); } }, t));
+    const detOut = h('div', { class: 'srow detout' });
+    const detBtn = h('button', { class: 'rchip det', onclick: () => {
+      const r = detectScale(arr().slice()); detOut.innerHTML = '';
+      if (!r.length) { detOut.append(h('small', {}, 'No hay notas en este pattern para analizar.')); return; }
+      r.forEach((c, i) => detOut.append(h('button', { class: 'rchip' + (i === 0 ? ' on' : ''), onclick: () => { sc().root = c.root; sc().type = c.type; refresh(); } },
+        NOTE_NAMES[c.root] + ' ' + SCALE_NAMES[c.type].toLowerCase() + ' · ' + Math.round(c.fit * 100) + '%')));
+      detOut.append(h('small', {}, 'Tocá una opción para aplicarla (la primera es la más parecida).'));
+    } }, '🔍 Detectar escala');
     const snapBtn = h('button', { class: 'rchip' + (sc().snap ? ' on' : ''), onclick: () => { sc().snap = !sc().snap; refresh(); } }, 'Scale snap: ' + (sc().snap ? 'sí' : 'no'));
     const box = h('div', { class: 'scalebox' },
       h('small', {}, 'Tonalidad'), h('div', { class: 'srow roots' }, rootBtns),
       h('small', {}, 'Escala'), h('div', { class: 'srow' }, typeBtns),
+      h('small', {}, 'Detectar escala'), h('div', { class: 'srow' }, detBtn), detOut,
       h('small', {}, 'Las notas de la escala se ven más brillantes y las de afuera más oscuras. Scale snap hace que las notas que ponés o movés caigan dentro de la escala.'),
       h('div', { class: 'srow' }, snapBtn));
     const sh2 = sheet('Escala', box);
