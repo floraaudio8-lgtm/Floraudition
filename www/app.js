@@ -2412,20 +2412,42 @@ const FXTYPES = {
   }
 };
 const PEDAL = FXTYPES.pedal; delete FXTYPES.pedal;
+const VALVE_SLOT = ['Vacío', "Fender '65 Deluxe Reverb", 'Pedalera multiefecto'];
 const VALVE_MODS = ["Fender '65 Deluxe Reverb", 'Pedalera multiefecto'];
+const AMP_PARAMS = FXTYPES.valve.params.slice();
 FXTYPES.valve.params.push(['module', 'Módulo', 0, 1, 0, (v) => VALVE_MODS[v], 1, 1]);
+FXTYPES.valve.params.push(['m1', 'Módulo 1', 0, 2, 1, (v) => VALVE_SLOT[v], 1, 1], ['m2', 'Módulo 2', 0, 2, 0, (v) => VALVE_SLOT[v], 1, 1]);
 for (const q of PEDAL.params) FXTYPES.valve.params.push(['p_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]]);
+for (const q of AMP_PARAMS) FXTYPES.valve.params.push(['b_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]]);
+for (const q of PEDAL.params) FXTYPES.valve.params.push(['b_p_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]]);
 const _ampMake = FXTYPES.valve.make;
-FXTYPES.valve.make = function (P) {                      // Flora Valve = módulo amp (Deluxe Reverb) o módulo pedalera, elegible dentro del plugin
+FXTYPES.valve.make = function (P) {                      // Flora Valve: hasta 2 módulos en serie (cada uno: vacío / amp Deluxe Reverb / pedalera)
+  if (P.m1 === undefined) P.m1 = Math.round(P.module || 0) + 1;       // proyectos viejos: un solo módulo
   for (const q of FXTYPES.valve.params) if (P[q[0]] === undefined) P[q[0]] = q[4];
-  const PV = new Proxy(P, { get: (t, k) => t['p_' + k], set: (t, k, v) => { t['p_' + k] = v; return true; } });
-  const i = ctx.createGain(), o = ctx.createGain(), amp = _ampMake(P), ped = PEDAL.make(PV);
-  const route = () => { try { i.disconnect(); } catch (e) {} const m = Math.round(P.module) ? ped : amp; i.connect(m.in); };
-  amp.out.connect(o); ped.out.connect(o); route();
-  const inst = { in: i, out: o,
-    set(id, v) { P[id] = v; if (id === 'module') route(); else if (id.startsWith('p_')) ped.set(id.slice(2), v); else amp.set(id, v); },
-    dispose() { amp.dispose(); ped.dispose(); [i, o].forEach(n => { try { n.disconnect(); } catch (e) {} }); } };
-  return inst;
+  const view = (pre) => new Proxy(P, { get: (t, k) => t[pre + k], set: (t, k, v) => { t[pre + k] = v; return true; } });
+  const i = ctx.createGain(), o = ctx.createGain();
+  const mkSlot = (n, ampPre, pedPre) => {
+    const sl = { n, ampPre, pedPre, in: ctx.createGain(), out: ctx.createGain(), inst: null, type: 0 };
+    sl.build = () => {
+      const t = clamp(Math.round(P['m' + n]), 0, 2);
+      if (sl.inst) { sl.inst.dispose(); sl.inst = null; } try { sl.in.disconnect(); } catch (e) {}
+      sl.type = t;
+      if (t === 1) sl.inst = _ampMake(view(ampPre)); else if (t === 2) sl.inst = PEDAL.make(view(pedPre));
+      if (sl.inst) { sl.in.connect(sl.inst.in); sl.inst.out.connect(sl.out); } else sl.in.connect(sl.out);
+    };
+    sl.build(); return sl;
+  };
+  const s1 = mkSlot(1, '', 'p_'), s2 = mkSlot(2, 'b_', 'b_p_');
+  i.connect(s1.in); s1.out.connect(s2.in); s2.out.connect(o);
+  return { in: i, o: 0, out: o,
+    set(id, v) {
+      P[id] = v;
+      if (id === 'm1') return s1.build(); if (id === 'm2') return s2.build();
+      const sl = id.startsWith('b_') ? s2 : s1, rest = id.startsWith('b_') ? id.slice(2) : id;
+      if (!sl.inst) return;
+      if (rest.startsWith('p_')) { if (sl.type === 2) sl.inst.set(rest.slice(2), v); } else if (sl.type === 1 && rest !== 'module') sl.inst.set(rest, v);
+    },
+    dispose() { s1.inst && s1.inst.dispose(); s2.inst && s2.inst.dispose(); [i, o, s1.in, s1.out, s2.in, s2.out].forEach(n => { try { n.disconnect(); } catch (e) {} }); } };
 };
 const mixCfg = (i) => (i === 0 ? S.mixer.master : S.mixer.ins[i - 1]);
 function mixNodes(i) {
@@ -2444,7 +2466,7 @@ function rewire(i) {                                      // arma la cadena de e
   if (!ctx) return;
   const n = i === 0 ? (MIXN[0] || (MIXN[0] = { fx: [], in: master })) : mixNodes(i), cfg = mixCfg(i), dst = i === 0 ? masterComp : n.fader;
   try { n.in.disconnect(); } catch (e) {}
-  cfg.fx.forEach((s) => { if (s && s.type === 'pedal') { const np = Object.fromEntries(FXTYPES.valve.params.map(q => [q[0], q[4]])); for (const key in s.p) np['p_' + key] = s.p[key]; np.module = 1; s.type = 'valve'; s.p = np; } });
+  cfg.fx.forEach((s) => { if (s && s.type === 'pedal') { const np = Object.fromEntries(FXTYPES.valve.params.map(q => [q[0], q[4]])); for (const key in s.p) np['p_' + key] = s.p[key]; np.m1 = 2; np.module = 1; s.type = 'valve'; s.p = np; } });
   cfg.fx.forEach((s, k) => {
     const cur = n.fx[k];
     if (cur && (!s || cur.type !== s.type)) { cur.inst.dispose(); n.fx[k] = null; }
@@ -2526,16 +2548,17 @@ function renderMixFx() {
 }
 
 let curFxSheet = null;
-function pedalUI(i, k, s) {
+function pedalUI(i, k, s, pre, onRemove) {
+  pre = pre || '';
   const cfg = mixCfg(i), P = s.p, wrap = h('div', { class: 'pedal' });
-  const live = (id, v) => { P['p_' + id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set('p_' + id, v); save(); };
+  const live = (id, v) => { P[pre + 'p_' + id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(pre + 'p_' + id, v); save(); };
   const kn = (id, label) => { const q = PEDAL.params.find(x => x[0] === id);
-    return knob(label || q[1], { min: q[2], max: q[3], value: P['p_' + id], def: q[4], fmt: q[5], curve: q[6], step: q[7], onChange: v => live(id, v) }); };
+    return knob(label || q[1], { min: q[2], max: q[3], value: P[pre + 'p_' + id], def: q[4], fmt: q[5], curve: q[6], step: q[7], onChange: v => live(id, v) }); };
   const module = (title, id, names, extra) => {
     const sel = h('select', { class: 'pdisp', 'aria-label': title }, names.map((n, j) => h('option', { value: j }, n)));
-    const paint = () => { sel.value = String(Math.round(P['p_' + id])); };
+    const paint = () => { sel.value = String(Math.round(P[pre + 'p_' + id])); };
     sel.onchange = () => { live(id, +sel.value); };
-    const step = (d) => { live(id, (Math.round(P['p_' + id]) + d + names.length) % names.length); paint(); };
+    const step = (d) => { live(id, (Math.round(P[pre + 'p_' + id]) + d + names.length) % names.length); paint(); };
     paint();
     return h('div', { class: 'pmod' }, h('div', { class: 'ptit' }, h('i'), title),
       h('div', { class: 'pdial' }, sel),
@@ -2543,9 +2566,7 @@ function pedalUI(i, k, s) {
       h('div', { class: 'pkn' }, extra));
   };
   const power = h('button', { class: 'ppad' + (s.on ? ' on' : ''), onclick: () => { s.on = !s.on; rewire(i); save(); power.classList.toggle('on', s.on); } }, 'BYPASS', h('small', {}, 'activar / saltear'));
-  const del = h('button', { class: 'ppad del', onclick: async () => {
-    const ok = await dialog({ title: 'Borrar pedalera', text: '¿Quitar Flora Pedal de este slot?', ok: 'Borrar' });
-    if (!ok) return; cfg.fx[k] = null; rewire(i); save(); renderMixFx(); if (curFxSheet) curFxSheet.close(); } }, 'BORRAR', h('small', {}, 'quitar del slot'));
+  const del = h('button', { class: 'ppad del', onclick: () => onRemove && onRemove() }, 'QUITAR', h('small', {}, 'este módulo'));
   wrap.append(
     h('div', { class: 'ptop' }, h('div', { class: 'pled' }, String(k + 1).padStart(2, '0')),
       h('div', { class: 'pknobs' }, kn('gain'), kn('treble'), kn('middle'), kn('bass'), kn('volume'))),
@@ -2556,32 +2577,47 @@ function pedalUI(i, k, s) {
     h('div', { class: 'pfoot' }, h('div', { class: 'plogo' }, 'Flora', h('b', {}, 'Pedal')), power, del));
   return wrap;
 }
-function fxKnobs(i, k) {
+function fxKnobs(i, k, rebuild) {
   const cfg = mixCfg(i), s = cfg.fx[k]; if (!s) return h('div');
-  const def = FXTYPES[s.type], row = h('div', { class: 'krow' });
-  if (Math.round(s.p.module || 0) === 1) return withK('fx:' + i + ':' + k + ':' + s.type + ':ped', (i === 0 ? 'Master' : cfg.name) + ' · Flora Valve (pedalera)', () => pedalUI(i, k, s));
-  withK('fx:' + i + ':' + k + ':' + s.type, (i === 0 ? 'Master' : cfg.name) + ' · ' + def.label, () => {
-    for (const [id, label, min, max, d, fmt, curve, step] of def.params) if (id !== 'module' && !id.startsWith('p_'))
-      row.append(knob(label, { min, max, value: s.p[id], def: d, fmt, curve, step, onChange: v => { s.p[id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(id, v); save(); } }));
+  const def = FXTYPES[s.type], nm = (i === 0 ? 'Master' : cfg.name) + ' · ';
+  if (def.skin !== 'amp') {
+    const row = h('div', { class: 'krow' });
+    withK('fx:' + i + ':' + k + ':' + s.type, nm + def.label, () => {
+      for (const [id, label, min, max, d, fmt, curve, step] of def.params)
+        row.append(knob(label, { min, max, value: s.p[id], def: d, fmt, curve, step, onChange: v => { s.p[id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(id, v); save(); } }));
+    });
+    return row;
+  }
+  if (s.p.m1 === undefined) { s.p.m1 = Math.round(s.p.module || 0) + 1; if (s.p.m2 === undefined) s.p.m2 = 0; }
+  const live = (id, v) => { s.p[id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(id, v); save(); };
+  const wrap = h('div', { class: 'fxbody' });
+  [1, 2].forEach((n) => {
+    const t = Math.round(s.p['m' + n] || 0), ampPre = n === 1 ? '' : 'b_', pedPre = n === 1 ? 'p_' : 'b_p_';
+    const sel = h('select', { class: 'ampmod', 'aria-label': 'Módulo ' + n }, VALVE_SLOT.map((x, j) => h('option', { value: j }, x)));
+    sel.value = String(t);
+    const setT = (v) => { live('m' + n, v); rebuild && rebuild(); };
+    sel.onchange = () => setT(+sel.value);
+    const head = h('div', { class: 'modsw' }, h('small', {}, 'MÓDULO ' + n), sel, t ? h('button', { class: 'modx', 'aria-label': 'Quitar módulo', onclick: () => setT(0) }, '✕') : null);
+    let body;
+    if (t === 1) {
+      const row = h('div', { class: 'krow' });
+      withK('fx:' + i + ':' + k + ':' + s.type + (n === 1 ? '' : ':s2a'), nm + 'Flora Valve ' + n, () => {
+        for (const [id, label, min, max, d, fmt, curve, step] of AMP_PARAMS) { const key = ampPre + id;
+          row.append(knob(label, { min, max, value: s.p[key], def: d, fmt, curve, step, onChange: v => live(key, v) })); }
+      });
+      body = h('div', { class: 'ampface' }, h('div', { class: 'amphead' }, h('small', {}, 'FLORA VALVE'), h('i', {}, VALVE_SLOT[1]), h('span', { class: 'amplamp' })),
+        h('div', { class: 'amppanel' }, row), h('div', { class: 'ampgrille' }, h('div', { class: 'amplogo' }, 'Flora')));
+    } else if (t === 2) {
+      body = withK('fx:' + i + ':' + k + ':' + s.type + (n === 1 ? ':ped' : ':s2p'), nm + 'Pedalera ' + n, () => pedalUI(i, k, s, n === 1 ? '' : 'b_', () => setT(0)));
+    } else body = h('div', { class: 'modempty' }, 'Módulo vacío: elegí un amplificador o la pedalera.');
+    wrap.append(h('div', { class: 'modslot' }, head, body));
   });
-  return row;
+  return wrap;
 }
 function openFx(i, k) {
   const cfg = mixCfg(i), s = cfg.fx[k]; if (!s) return;
-  const def = FXTYPES[s.type];
-  const body = h('div', { class: 'fxbody' });
-  const render = () => {
-    body.innerHTML = '';
-    const ped = def.skin === 'amp' && Math.round(s.p.module || 0) === 1, row = fxKnobs(i, k);
-    if (def.skin !== 'amp') { body.append(h('div', { class: 'box' }, row)); return; }
-    const sel = h('select', { class: 'ampmod', 'aria-label': 'Módulo' }, VALVE_MODS.map((n, j) => h('option', { value: j }, n)));
-    sel.value = String(Math.round(s.p.module || 0));
-    sel.onchange = () => { s.p.module = +sel.value; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set('module', s.p.module); save(); render(); };
-    const sw = h('div', { class: 'modsw' }, h('small', {}, 'MÓDULO'), sel);
-    if (ped) body.append(sw, row);
-    else body.append(h('div', { class: 'ampface' }, h('div', { class: 'amphead' }, h('small', {}, 'FLORA VALVE'), sw, h('span', { class: 'amplamp' })),
-      h('div', { class: 'amppanel' }, row), h('div', { class: 'ampgrille' }, h('div', { class: 'amplogo' }, 'Flora'))));
-  };
+  const def = FXTYPES[s.type], body = h('div', { class: 'fxbody' });
+  const render = () => { body.innerHTML = ''; const c = fxKnobs(i, k, render); body.append(def.skin === 'amp' ? c : h('div', { class: 'box' }, c)); };
   render();
   curFxSheet = sheet(def.label + ' · ' + (i === 0 ? 'Master' : cfg.name), body);
 }
