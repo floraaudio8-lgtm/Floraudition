@@ -1013,7 +1013,7 @@ function buildSf2(ch) {
       const sf = window.SF2.parse(buf);
       initAudio();
       SF.set(ch.id, sf);
-      p.sfName = file.name; p.sfDefault = false; name.textContent = file.name;
+      p.sfName = file.name; p.sfDefault = false; name.textContent = file.name; cacheSf(ch, file.name, buf);
       const first = p.preset >= 0 && p.preset < sf.presets.length ? p.preset : (sf.order[0] || 0);
       renderList(); choose(first);
       const row = $('.pr.on', list); if (row) row.scrollIntoView({ block: 'center' });
@@ -1087,7 +1087,9 @@ function buildSf2(ch) {
     useDefaultSf(ch).then(showLoaded).catch(e => { name.textContent = 'Sin SoundFont'; status.textContent = 'Error: ' + e.message; });
   }
   renderList();
-  if (SF.get(ch.id)) showLoaded(); else startDefault();
+  if (SF.get(ch.id)) showLoaded();
+  else if (p.sfDefault === false) { name.textContent = p.sfName || 'Sin SoundFont'; status.textContent = '⚠ No se encontró «' + (p.sfName || '') + '». Ponelo en tu carpeta de trabajo o tocá 📂 para elegirlo.'; }
+  else startDefault();
   return root;
 }
 function openPlugin(ch) {
@@ -1951,7 +1953,7 @@ function openSf2File(it) {                                // tocar un .sf2: se c
     try {
       const bin = atob(t), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       const sf = window.SF2.parse(u8.buffer), i0 = sf.order[0] || 0; sf.zones = sf.resolve(i0);
-      initAudio(); SF.set(ch.id, sf);
+      initAudio(); SF.set(ch.id, sf); cacheSf(ch, it.name, u8.buffer);
       p.preset = i0; p.presetName = sf.presets[i0].name; p.sfName = it.name; p.sfDefault = false; save();
     } catch (e) { return flash('Error: ' + e.message); }
   }
@@ -2601,9 +2603,58 @@ async function addSample(name, ab) {
     S.samples.push({ id, name, dur: e.buf.duration }); await prepare(S.samples[S.samples.length - 1]); save(); renderSamples(); flash('Sample cargado: ' + name);
   } catch (err) { flash('No se pudo leer el audio: ' + name); }
 }
+
+/* ---- recarga de archivos externos al abrir un proyecto: SoundFonts (.sf2) y samples ---- */
+function fsFind(name, prefer) {                            // busca un archivo por nombre en la carpeta de trabajo (hasta 4 niveles; primero la carpeta preferida)
+  if (!FS() || !fsLoadRoot() || !name) return null;
+  const want = name.toLowerCase(); let queue = [fsRoot.id], depth = 0, seen = 0;
+  const top = fsList(fsRoot.id) || [], pf = prefer && top.find(x => x.dir && x.name.toLowerCase() === prefer.toLowerCase());
+  if (pf) { const hit = (fsList(pf.id) || []).find(x => !x.dir && x.name.toLowerCase() === want); if (hit) return hit; }
+  while (queue.length && depth < 4) {
+    const next = [];
+    for (const id of queue) for (const it of (id === fsRoot.id ? top : fsList(id) || [])) {
+      if (++seen > 3000) return null;
+      if (!it.dir && it.name.toLowerCase() === want) return it;
+      if (it.dir) next.push(it.id);
+    }
+    queue = next; depth++;
+  }
+  return null;
+}
+async function cacheSf(ch, name, ab) {                     // guarda una copia del .sf2 en el dispositivo para reabrirlo sin buscarlo
+  const key = 'sf:' + name + ':' + ab.byteLength;
+  try { await idbOp('readwrite', st => st.put(ab.slice(0), key)); ch.params.sfKey = key; ch.params.sfMissing = false; save(); } catch (e) {}
+}
+async function restoreSf(ch) {
+  const p = ch.params; let ab = null;
+  try { if (p.sfKey) ab = await idbOp('readonly', st => st.get(p.sfKey)); } catch (e) {}
+  if (!ab) {
+    const it = fsFind(p.sfName, 'SoundFonts');
+    const t = it && FS().readFile(it.id);
+    if (t) { ab = b64ToU8(t).buffer; cacheSf(ch, p.sfName, ab); }
+  }
+  if (!ab) { p.sfMissing = true; return false; }
+  try {
+    const sf = window.SF2.parse(ab), i = p.preset >= 0 && p.preset < sf.presets.length ? p.preset : (sf.order[0] || 0);
+    sf.zones = sf.resolve(i); p.preset = i; p.presetName = sf.presets[i].name; p.sfMissing = false; SF.set(ch.id, sf); return true;
+  } catch (e) { p.sfMissing = true; return false; }
+}
+async function restoreSfAll() {
+  let miss = [];
+  for (const c of S.channels) if (c.type === 'sf2') {
+    if (c.params.sfDefault !== false) { useDefaultSf(c).catch(() => {}); continue; }
+    if (!await restoreSf(c)) miss.push(c.params.sfName || c.name);
+  }
+  if (miss.length) flash('Falta el SoundFont: ' + [...new Set(miss)].join(', ') + ' (ponelo en tu carpeta de trabajo o elegilo en el SF2 Player)');
+  renderRack();
+}
 async function loadSamplesStored() {
   for (const sm of S.samples.slice()) {
     try { const ab = await idbOp('readonly', st => st.get(sm.id)); if (ab) SMP.set(sm.id, await decodeSample(ab)); } catch (e) {}
+    if (!SMP.has(sm.id)) {                                  // no está en el dispositivo (p. ej. proyecto abierto desde otro lado): se busca por nombre en la carpeta de trabajo
+      try { const it = fsFind(sm.name); const t = it && FS().readFile(it.id);
+        if (t) { const ab = b64ToU8(t).buffer.slice(0); SMP.set(sm.id, await decodeSample(ab.slice(0))); await idbOp('readwrite', st => st.put(ab, sm.id)); flash('Audio recuperado: ' + sm.name); } } catch (e) {}
+    }
   }
   for (const sm of S.samples) await prepare(sm);
   renderSamples(); refreshClips();
@@ -2612,7 +2663,7 @@ function renderSamples() {
   const box = $('#smpList'); if (!box) return; box.innerHTML = ''; renderAutos();
   if (!S.samples.length) box.append(h('div', { class: 'fempty' }, h('p', {}, 'Todavía no hay samples. Cargá un archivo de audio y arrastrá el ⠿ hasta la playlist.')));
   for (const sm of S.samples) {
-    const grip = h('span', { class: 'sgrip', title: 'Arrastrar a la playlist' }, '⠿');
+    const grip = h('span', { class: 'sgrip' + (SMP.has(sm.id) ? '' : ' miss'), title: SMP.has(sm.id) ? 'Arrastrar a la playlist' : 'Falta el archivo de audio: ponelo en tu carpeta de trabajo y reabrí el proyecto' }, SMP.has(sm.id) ? '⠿' : '⚠');
     grip.addEventListener('pointerdown', (e) => startSmpDrag(e, sm, grip));
     box.append(h('div', { class: 'sitem' }, grip,
       smpName(sm),
@@ -2777,7 +2828,7 @@ touchNav($('#playlist'), {
   onEnd: () => { S.ui.plx = Math.round(CELLW); S.ui.ply = Math.round(ROWH); save(); }
 });
 renderPatSel(); renderRack(); setBpm(S.bpm); paintMode(); syncTransport(); applyTop();
-S.channels.filter(c => c.type === 'sf2').forEach(c => useDefaultSf(c).catch(() => {}));
+restoreSfAll();
 requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);

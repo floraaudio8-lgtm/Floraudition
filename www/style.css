@@ -612,3 +612,4 @@ button:disabled{box-shadow:none}
 .xbar{height:16px;background:#0b0d10;border:1px solid var(--line);border-radius:8px;overflow:hidden}.xbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#d98a1f,#ffb54a);transition:width .12s}
 .xtxt{font-size:18px;font-weight:700;text-align:center}.xbox small{text-align:center;color:var(--mu)}
 .tbtn.metro{width:34px}
+.sgrip.miss{color:#ffb54a}
