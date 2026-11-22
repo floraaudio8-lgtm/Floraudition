@@ -639,3 +639,5 @@ button:disabled{box-shadow:none}
 .gatebox small{display:block;margin-top:6px;color:#3c454d;font-size:11px;text-align:center}
 .gatebox{background:linear-gradient(#3b4249,#262b30);border-color:#14181c;color:#e8edf1}
 .gatebox small{color:#aeb8c2}
+.modadd{display:block;margin:4px auto 10px;width:44px;height:44px;border-radius:50%;border:2px dashed #6b7076;background:#23272b;color:#cfd5db;font:700 24px/1 sans-serif;padding:0}
+.modadd:active{background:#34393e}

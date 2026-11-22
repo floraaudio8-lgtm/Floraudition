@@ -95,3 +95,4 @@ Pendiente, en este orden sugerido:
 - File → Nuevo proyecto: pregunta Guardar / No guardar / Cancelar y arranca vacío.
 - Flora Pedal: Noise Gate (ON/OFF, Threshold -70..-20 dB, Release 10..200 ms), automatizable, a tasa de audio.
 - Noise gate pasó a ser un módulo propio de Flora Valve (opción 'Noise gate' en Módulo 1/2); se quitó de la pedalera.
+- Flora Valve: módulos ilimitados (botón + al final; cada módulo con selector y ✕; param mcount, prefijos sN_ para 3+).

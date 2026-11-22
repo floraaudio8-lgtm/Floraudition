@@ -2476,16 +2476,24 @@ for (const q of PEDAL.params) FXTYPES.valve.params.push(['p_' + q[0], q[1], q[2]
 for (const q of AMP_PARAMS) FXTYPES.valve.params.push(['b_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]]);
 for (const q of GATE.params) FXTYPES.valve.params.push(['g_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]], ['b_g_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]]);
 for (const q of PEDAL.params) FXTYPES.valve.params.push(['b_p_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]]);
+FXTYPES.valve.params.push(['mcount', 'Módulos', 2, 999, 2, (v) => String(Math.round(v)), 1, 1]);
+const slotPre = (n) => n === 1 ? ['', 'p_', 'g_'] : n === 2 ? ['b_', 'b_p_', 'b_g_'] : ['s' + n + '_', 's' + n + '_p_', 's' + n + '_g_'];   // prefijos de parámetros de cada módulo
+const fillSlot = (P, n) => { if (n < 3) return; const [a, pd, g] = slotPre(n);          // módulos 3+: sus parámetros se crean al usarlos
+  for (const q of AMP_PARAMS) if (P[a + q[0]] === undefined) P[a + q[0]] = q[4];
+  for (const q of PEDAL.params) if (P[pd + q[0]] === undefined) P[pd + q[0]] = q[4];
+  for (const q of GATE.params) if (P[g + q[0]] === undefined) P[g + q[0]] = q[4]; };
 const _ampMake = FXTYPES.valve.make;
 FXTYPES.valve.make = function (P) {                      // Flora Valve: hasta 2 módulos en serie (cada uno: vacío / amp Deluxe Reverb / pedalera)
   if (P.m1 === undefined) P.m1 = Math.round(P.module || 0) + 1;       // proyectos viejos: un solo módulo
   for (const q of FXTYPES.valve.params) if (P[q[0]] === undefined) P[q[0]] = q[4];
   const view = (pre) => new Proxy(P, { get: (t, k) => t[pre + k], set: (t, k, v) => { t[pre + k] = v; return true; } });
   const i = ctx.createGain(), o = ctx.createGain();
-  const mkSlot = (n, ampPre, pedPre, gatePre) => {
+  const slots = [];
+  const mkSlot = (n) => {
+    const [ampPre, pedPre, gatePre] = slotPre(n); fillSlot(P, n);
     const sl = { n, ampPre, pedPre, gatePre, in: ctx.createGain(), out: ctx.createGain(), inst: null, type: 0 };
     sl.build = () => {
-      const t = clamp(Math.round(P['m' + n]), 0, 3);
+      const t = clamp(Math.round(P['m' + n] || 0), 0, 3);
       if (sl.inst) { sl.inst.dispose(); sl.inst = null; } try { sl.in.disconnect(); } catch (e) {}
       sl.type = t;
       if (t === 1) sl.inst = _ampMake(view(ampPre)); else if (t === 2) sl.inst = PEDAL.make(view(pedPre)); else if (t === 3) sl.inst = GATE.make(view(gatePre));
@@ -2493,17 +2501,28 @@ FXTYPES.valve.make = function (P) {                      // Flora Valve: hasta 2
     };
     sl.build(); return sl;
   };
-  const s1 = mkSlot(1, '', 'p_', 'g_'), s2 = mkSlot(2, 'b_', 'b_p_', 'b_g_');
-  i.connect(s1.in); s1.out.connect(s2.in); s2.out.connect(o);
+  const link = () => {                                   // cadena en serie: entrada → módulo 1 → módulo 2 → … → salida
+    try { i.disconnect(); } catch (e) {} slots.forEach(sl => { try { sl.out.disconnect(); } catch (e) {} });
+    let prev = i; slots.forEach(sl => { prev.connect(sl.in); prev = sl.out; }); prev.connect(o);
+  };
+  const sync = () => {                                   // crea o quita módulos según 'mcount' (mínimo 2)
+    const want = Math.max(2, Math.round(P.mcount || 2));
+    while (slots.length < want) slots.push(mkSlot(slots.length + 1));
+    while (slots.length > want) { const sl = slots.pop(); sl.inst && sl.inst.dispose(); [sl.in, sl.out].forEach(n => { try { n.disconnect(); } catch (e) {} }); }
+    link();
+  };
+  sync();
   return { in: i, o: 0, out: o,
     set(id, v) {
       P[id] = v;
-      if (id === 'm1') return s1.build(); if (id === 'm2') return s2.build();
-      const sl = id.startsWith('b_') ? s2 : s1, rest = id.startsWith('b_') ? id.slice(2) : id;
-      if (!sl.inst) return;
+      if (id === 'mcount') return sync();
+      const mm = /^m(\d+)$/.exec(id); if (mm) { const sl = slots[+mm[1] - 1]; return sl && sl.build(); }
+      let n = 1, rest = id; const sm = /^s(\d+)_(.*)$/.exec(id);
+      if (sm) { n = +sm[1]; rest = sm[2]; } else if (id.startsWith('b_')) { n = 2; rest = id.slice(2); }
+      const sl = slots[n - 1]; if (!sl || !sl.inst) return;
       if (rest.startsWith('g_')) { if (sl.type === 3) sl.inst.set(rest.slice(2), v); } else if (rest.startsWith('p_')) { if (sl.type === 2) sl.inst.set(rest.slice(2), v); } else if (sl.type === 1 && rest !== 'module') sl.inst.set(rest, v);
     },
-    dispose() { s1.inst && s1.inst.dispose(); s2.inst && s2.inst.dispose(); [i, o, s1.in, s1.out, s2.in, s2.out].forEach(n => { try { n.disconnect(); } catch (e) {} }); } };
+    dispose() { slots.forEach(sl => { sl.inst && sl.inst.dispose(); [sl.in, sl.out].forEach(n => { try { n.disconnect(); } catch (e) {} }); }); try { i.disconnect(); o.disconnect(); } catch (e) {} } };
 };
 const mixCfg = (i) => (i === 0 ? S.mixer.master : S.mixer.ins[i - 1]);
 function mixNodes(i) {
@@ -2664,34 +2683,40 @@ function fxKnobs(i, k, rebuild) {
   if (s.p.m1 === undefined) { s.p.m1 = Math.round(s.p.module || 0) + 1; if (s.p.m2 === undefined) s.p.m2 = 0; }
   const live = (id, v) => { s.p[id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(id, v); save(); };
   const wrap = h('div', { class: 'fxbody' });
-  [1, 2].forEach((n) => {
-    const t = Math.round(s.p['m' + n] || 0), ampPre = n === 1 ? '' : 'b_', pedPre = n === 1 ? 'p_' : 'b_p_';
+  const cnt = Math.max(2, Math.round(s.p.mcount || 2));
+  for (let n = 1; n <= cnt; n++) {
+    fillSlot(s.p, n);
+    const t = Math.round(s.p['m' + n] || 0), [ampPre, pedPre, gatePre] = slotPre(n), sfx = n === 1 ? '' : n === 2 ? 's2' : 's' + n;
     const sel = h('select', { class: 'ampmod', 'aria-label': 'Módulo ' + n }, VALVE_SLOT.map((x, j) => h('option', { value: j }, x)));
     sel.value = String(t);
     const setT = (v) => { live('m' + n, v); rebuild && rebuild(); };
+    const quit = () => {                                  // ✕: vacía el módulo; si es de los agregados y queda al final, desaparece la sección
+      live('m' + n, 0); let c = cnt; while (c > 2 && !Math.round(s.p['m' + c] || 0)) c--;
+      if (c !== cnt) live('mcount', c); rebuild && rebuild(); };
     sel.onchange = () => setT(+sel.value);
-    const head = h('div', { class: 'modsw' }, h('small', {}, 'MÓDULO ' + n), sel, t ? h('button', { class: 'modx', 'aria-label': 'Quitar módulo', onclick: () => setT(0) }, '✕') : null);
+    const head = h('div', { class: 'modsw' }, h('small', {}, 'MÓDULO ' + n), sel, (t || n > 2) ? h('button', { class: 'modx', 'aria-label': 'Quitar módulo', onclick: quit }, '✕') : null);
     let body;
     if (t === 1) {
       const row = h('div', { class: 'krow' });
-      withK('fx:' + i + ':' + k + ':' + s.type + (n === 1 ? '' : ':s2a'), nm + 'Flora Valve ' + n, () => {
+      withK('fx:' + i + ':' + k + ':' + s.type + (n === 1 ? '' : ':' + sfx + 'a'), nm + 'Flora Valve ' + n, () => {
         for (const [id, label, min, max, d, fmt, curve, step] of AMP_PARAMS) { const key = ampPre + id;
           row.append(knob(label, { min, max, value: s.p[key], def: d, fmt, curve, step, onChange: v => live(key, v) })); }
       });
       body = h('div', { class: 'ampface' }, h('div', { class: 'amphead' }, h('small', {}, 'FLORA VALVE'), h('i', {}, VALVE_SLOT[1]), h('span', { class: 'amplamp' })),
         h('div', { class: 'amppanel' }, row), h('div', { class: 'ampgrille' }, h('div', { class: 'amplogo' }, 'Flora')));
     } else if (t === 2) {
-      body = withK('fx:' + i + ':' + k + ':' + s.type + (n === 1 ? ':ped' : ':s2p'), nm + 'Pedalera ' + n, () => pedalUI(i, k, s, n === 1 ? '' : 'b_', () => setT(0)));
+      body = withK('fx:' + i + ':' + k + ':' + s.type + (n === 1 ? ':ped' : ':' + sfx + 'p'), nm + 'Pedalera ' + n, () => pedalUI(i, k, s, ampPre, () => setT(0)));
     } else if (t === 3) {
-      const gp = n === 1 ? 'g_' : 'b_g_', row = h('div', { class: 'krow' });
-      withK('fx:' + i + ':' + k + ':' + s.type + (n === 1 ? ':gate' : ':s2g'), nm + 'Noise gate ' + n, () => {
+      const gp = gatePre, row = h('div', { class: 'krow' });
+      withK('fx:' + i + ':' + k + ':' + s.type + (n === 1 ? ':gate' : ':' + sfx + 'g'), nm + 'Noise gate ' + n, () => {
         for (const [id, label, min, max, d, fmt, curve, step] of GATE.params) { const key = gp + id;
           row.append(knob(label, { min, max, value: s.p[key], def: d, fmt, curve, step, onChange: v => live(key, v) })); }
       });
       body = h('div', { class: 'gatebox' }, h('div', { class: 'ptit' }, h('i'), 'FLORA NOISE GATE'), row, h('small', {}, 'Silencia la señal por debajo del umbral (corta zumbidos y ruido entre notas)'));
     } else body = h('div', { class: 'modempty' }, 'Módulo vacío: elegí un amplificador, la pedalera o el noise gate.');
     wrap.append(h('div', { class: 'modslot' }, head, body));
-  });
+  }
+  wrap.append(h('button', { class: 'modadd', 'aria-label': 'Agregar módulo', onclick: () => { live('mcount', cnt + 1); rebuild && rebuild(); } }, '+'));
   return wrap;
 }
 function openFx(i, k) {
