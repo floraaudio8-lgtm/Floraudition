@@ -916,8 +916,9 @@ function knob(label, o) {
   if (kctx) {
     let pid = kctx.base + ':' + label; const n = kctx.seen[pid] = (kctx.seen[pid] || 0) + 1; if (n > 1) pid += '#' + n;
     const info = { pid, label: kctx.name + ' · ' + label, fmt: fmt || ((x) => x.toFixed(2)), min, max, curve, u: () => toU(v), setU: (u) => set(fromU(u), true), val: (u) => fromU(u) };
-    KREG.set(pid, info); holdAuto(kn, () => info);
+    KREG.set(pid, info); holdAuto(kn, () => info); el.autoInfo = info;
   }
+  el.setValue = (x, fire) => set(x, fire); el.getValue = () => v;
   return el;
 }
 function seg(labels, idx, onPick, cls = '') {
@@ -2330,14 +2331,16 @@ const FXTYPES = {
     label: 'Flora Pedal', skin: 'pedal', subtitle: 'Multiefecto de pedalera',
     params: [PED_KN('gain', 'Gain', 0.5), PED_KN('treble', 'Treble', 0.5), PED_KN('middle', 'Middle', 0.5), PED_KN('bass', 'Bass', 0.5), PED_KN('volume', 'Volume', 0.6),
       ['amp', 'Amp type', 0, 6, 2, (v) => PED_AMPS[v], 1, 1], ['mod', 'Modulation', 0, 6, 1, (v) => PED_MODS[v], 1, 1], ['amb', 'Ambience', 0, 5, 4, (v) => PED_AMBS[v], 1, 1],
-      PED_KN('depthM', 'Depth', 0.5), PED_KN('speedM', 'Speed', 0.4), PED_KN('depthA', 'Depth', 0.35)],
+      PED_KN('depthM', 'Depth', 0.5), PED_KN('speedM', 'Speed', 0.4), PED_KN('depthA', 'Depth', 0.35),
+      ['pedPos', 'Pedal', 0, 1, 0.5, pct, 1, 0], ['pedOn', 'Pedal FX', 0, 1, 0, (v) => (v ? 'ON' : 'OFF'), 1, 1], ['pedMode', 'Modo pedal', 0, 1, 0, (v) => (v ? 'VOL' : 'WAH'), 1, 1]],
     make(P) {
       const g = () => ctx.createGain(), bq = (t, f) => { const n = ctx.createBiquadFilter(); n.type = t; n.frequency.value = f; return n; };
       const i = g(), o = g(), pre = g(), ws = ctx.createWaveShaper(), comp = ctx.createDynamicsCompressor(), body = bq('peaking', 220), hp = bq('highpass', 60);
       const bass = bq('lowshelf', 120), mid = bq('peaking', 800), treb = bq('highshelf', 3200), vol = g(), modH = g(), ambH = g(), lpc = bq('lowpass', 6000);
       ws.oversample = '2x'; mid.Q.value = 0.8;
-      i.connect(hp); hp.connect(comp); comp.connect(pre); pre.connect(ws); ws.connect(lpc); lpc.connect(body); body.connect(bass); bass.connect(mid); mid.connect(treb); treb.connect(vol); vol.connect(modH);
-      const base = [i, o, pre, ws, comp, body, hp, bass, mid, treb, vol, modH, ambH, lpc];
+      const ex = { in: g(), out: g(), bp: bq('bandpass', 800), mk: g(), vg: g(), on: -1 }; ex.bp.Q.value = 5; ex.mk.gain.value = 2.4;
+      i.connect(ex.in); ex.out.connect(hp); hp.connect(comp); comp.connect(pre); pre.connect(ws); ws.connect(lpc); lpc.connect(body); body.connect(bass); bass.connect(mid); mid.connect(treb); treb.connect(vol); vol.connect(modH);
+      const base = [ex.in, ex.out, ex.bp, ex.mk, ex.vg, i, o, pre, ws, comp, body, hp, bass, mid, treb, vol, modH, ambH, lpc];
       let mod = null, amb = null, mT = -1, aT = -1;
       const secs = () => {
         const mt = Math.round(P.mod), at = Math.round(P.amb);
@@ -2354,6 +2357,11 @@ const FXTYPES = {
           body.gain.setTargetAtTime(a === 5 ? 5 : 0, t, 0.02); body.Q.value = 1.2; lpc.frequency.setTargetAtTime(a === 4 ? 3800 : a === 3 ? 4800 : a === 5 ? 12000 : 7500, t, 0.02);
           bass.gain.setTargetAtTime((P.bass - 0.5) * 24, t, 0.02); mid.gain.setTargetAtTime((P.middle - 0.5) * 20, t, 0.02); treb.gain.setTargetAtTime((P.treble - 0.5) * 24, t, 0.02);
           vol.gain.setTargetAtTime(P.volume * 1.15 / (c ? 1 + P.gain * c[2] * 0.7 : 1), t, 0.02);
+          const em = P.pedOn >= 0.5 ? (P.pedMode >= 0.5 ? 2 : 1) : 0;                  // pedal de expresión: 0 apagado, 1 wah, 2 volumen
+          if (em !== ex.on) { try { ex.in.disconnect(); ex.bp.disconnect(); ex.vg.disconnect(); ex.mk.disconnect(); } catch (e) {} ex.on = em;
+            if (em === 1) { ex.in.connect(ex.bp); ex.bp.connect(ex.mk); ex.mk.connect(ex.out); } else if (em === 2) { ex.in.connect(ex.vg); ex.vg.connect(ex.out); } else ex.in.connect(ex.out); }
+          ex.bp.frequency.setTargetAtTime(350 * Math.pow(2, clamp(P.pedPos, 0, 1) * 3.3), t, 0.015);
+          ex.vg.gain.setTargetAtTime(Math.pow(clamp(P.pedPos, 0, 1), 1.6) * 1.25, t, 0.015);
           secs(); if (mod) mod.update(); if (amb) amb.update(); },
         set(id, v) { P[id] = v; inst.retune(); },
         dispose() { if (mod) mod.dispose(); if (amb) amb.dispose(); fxLive.delete(inst); base.forEach(n => { try { n.disconnect(); } catch (e) {} }); }
@@ -2565,6 +2573,23 @@ function pedalUI(i, k, s, pre, onRemove) {
       h('div', { class: 'parr' }, h('button', { onclick: () => step(-1), 'aria-label': 'Anterior' }, '▼'), h('button', { onclick: () => step(1), 'aria-label': 'Siguiente' }, '▲')),
       h('div', { class: 'pkn' }, extra));
   };
+  const pk = (id) => { const q = PEDAL.params.find(x => x[0] === id), key = pre + 'p_' + id; let ref;
+    const k = knob(q[1], { min: q[2], max: q[3], value: P[key], def: q[4], fmt: q[5], step: q[7], onChange: v => { live(id, v); ref && ref(v); } });
+    k.classList.add('pexhid'); return { k, bind: (f) => { ref = f; } }; };
+  const kPos = pk('pedPos'), kOn = pk('pedOn'), kMode = pk('pedMode');
+  const pedBar = h('div', { class: 'pedx' }, h('div', { class: 'pedxfill' }), h('div', { class: 'pedxtoe' }), h('span', { class: 'pedxl' }, 'HEEL'), h('span', { class: 'pedxr' }, 'TOE'));
+  const paintPos = (v) => { pedBar.style.setProperty('--pos', (v * 100) + '%'); };
+  paintPos(kPos.k.getValue()); kPos.bind(paintPos);
+  const moveBar = (e) => { const r = pedBar.getBoundingClientRect(); kPos.k.setValue(clamp((e.clientX - r.left) / r.width, 0, 1), true); };
+  pedBar.addEventListener('pointerdown', (e) => { pedBar.setPointerCapture(e.pointerId); moveBar(e); });
+  pedBar.addEventListener('pointermove', (e) => { if (pedBar.hasPointerCapture(e.pointerId)) moveBar(e); });
+  holdAuto(pedBar, () => kPos.k.autoInfo);
+  const onBtn = h('button', { class: 'pled2' + (kOn.k.getValue() >= 0.5 ? ' on' : ''), onclick: () => kOn.k.setValue(kOn.k.getValue() >= 0.5 ? 0 : 1, true) }, h('i'), 'PEDAL FX');
+  const modeBtn = h('button', { class: 'pmode', onclick: () => kMode.k.setValue(kMode.k.getValue() >= 0.5 ? 0 : 1, true) });
+  const paintOn = () => { onBtn.classList.toggle('on', kOn.k.getValue() >= 0.5); modeBtn.textContent = kMode.k.getValue() >= 0.5 ? 'VOL' : 'WAH'; pedBar.classList.toggle('off', kOn.k.getValue() < 0.5); };
+  kOn.bind(paintOn); kMode.bind(paintOn); paintOn();
+  holdAuto(onBtn, () => kOn.k.autoInfo); holdAuto(modeBtn, () => kMode.k.autoInfo);
+  const expRow = h('div', { class: 'pexp' }, h('div', { class: 'pexc' }, onBtn, modeBtn), pedBar, kPos.k, kOn.k, kMode.k);
   const power = h('button', { class: 'ppad' + (s.on ? ' on' : ''), onclick: () => { s.on = !s.on; rewire(i); save(); power.classList.toggle('on', s.on); } }, 'BYPASS', h('small', {}, 'activar / saltear'));
   wrap.append(
     h('div', { class: 'ptop' }, h('div', { class: 'pled' }, String(k + 1).padStart(2, '0')),
@@ -2573,6 +2598,7 @@ function pedalUI(i, k, s, pre, onRemove) {
       module('AMP TYPE', 'amp', PED_AMPS, []),
       module('MODULATION', 'mod', PED_MODS, [kn('depthM', 'Depth'), kn('speedM', 'Speed')]),
       module('AMBIENCE', 'amb', PED_AMBS, [kn('depthA', 'Depth')])),
+    expRow,
     h('div', { class: 'pfoot' }, h('div', { class: 'plogo' }, 'Flora', h('b', {}, 'Pedal')), power));
   return wrap;
 }
