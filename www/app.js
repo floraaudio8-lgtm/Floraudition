@@ -861,10 +861,17 @@ function holdAuto(el, getInfo) {
   el.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - x0) > 6 || Math.abs(e.clientY - y0) > 6) cancel(); });
   el.addEventListener('pointerup', cancel); el.addEventListener('pointercancel', cancel);
 }
+const MAX_AUTOS = 2;                                     // automatizaciones por parámetro
 function createAuto(info) {
-  let a = S.autos.find(x => x.pid === info.pid), isNew = !a;
-  if (!a) { const u = info.u(); a = { id: S.nextAuto++, pid: info.pid, label: info.label, len: 4, pts: [[0, u], [1, u]] }; S.autos.push(a); save(); renderAutos(); }
-  flash((isNew ? 'Automatización creada: ' : 'Ya existe: ') + info.label + ' (panel ♪ › Automatizaciones)');
+  const same = S.autos.filter(x => x.pid === info.pid), n = same.length;
+  let msg;
+  if (n >= MAX_AUTOS) msg = 'Ya tiene ' + MAX_AUTOS + ' automatizaciones: ' + info.label;
+  else {
+    const u = info.u(), label = n ? info.label + ' (' + (n + 1) + ')' : info.label;
+    S.autos.push({ id: S.nextAuto++, pid: info.pid, label, len: 4, pts: [[0, u], [1, u]] }); save(); renderAutos();
+    msg = (n ? 'Segunda automatización creada: ' : 'Automatización creada: ') + label;
+  }
+  flash(msg + ' (panel ♪ › Automatizaciones)');
   const b = $('#btnSamples'); if (b) { b.classList.add('pulse'); setTimeout(() => b.classList.remove('pulse'), 5000); }
 }
 const interp = (pts, x) => { if (x <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return x1 === x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (x1 - x0); } return pts[pts.length - 1][1]; };

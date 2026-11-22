@@ -97,3 +97,4 @@ Pendiente, en este orden sugerido:
 - Noise gate pasó a ser un módulo propio de Flora Valve (opción 'Noise gate' en Módulo 1/2); se quitó de la pedalera.
 - Flora Valve: módulos ilimitados (botón + al final; cada módulo con selector y ✕; param mcount, prefijos sN_ para 3+).
 - Flora EQ: efecto con bandas ilimitadas (toque crea, doble toque borra, mantener+arrastrar vertical = Q; arriba baja Q). Bandas en s.p.bands; tipos campana/shelf/cortes.
+- Automatizaciones: hasta 2 por parámetro (segunda pulsación larga crea «(2)»; tercera avisa del máximo).
