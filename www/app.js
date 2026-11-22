@@ -2524,6 +2524,112 @@ FXTYPES.valve.make = function (P) {                      // Flora Valve: hasta 2
     },
     dispose() { slots.forEach(sl => { sl.inst && sl.inst.dispose(); [sl.in, sl.out].forEach(n => { try { n.disconnect(); } catch (e) {} }); }); try { i.disconnect(); o.disconnect(); } catch (e) {} } };
 };
+/* =============== Flora EQ: ecualizador con bandas ilimitadas (toque = crear, doble toque = borrar, mantener + arrastrar vertical = Q) =============== */
+const EQ_TYPES = [['peaking', 'Campana'], ['lowshelf', 'Shelf grave'], ['highshelf', 'Shelf agudo'], ['highpass', 'Corte graves'], ['lowpass', 'Corte agudos']];
+const EQ_F0 = 20, EQ_F1 = 20000, EQ_DB = 18;
+FXTYPES.eq = {
+  label: 'Flora EQ', skin: 'eq', subtitle: 'Ecualizador de bandas ilimitadas',
+  params: [['out', 'Salida', -12, 12, 0, (v) => (v > 0 ? '+' : '') + v.toFixed(1) + ' dB', 1, 0]],
+  make(P) {
+    if (!Array.isArray(P.bands)) P.bands = [];
+    if (P.out === undefined) P.out = 0;
+    const i = ctx.createGain(), o = ctx.createGain(); let nodes = [];
+    const inst = { in: i, out: o,
+      rebuild() {                                                      // cambia la cantidad/tipo de bandas: rearma la cadena de filtros
+        try { i.disconnect(); } catch (e) {} nodes.forEach(n => { try { n.disconnect(); } catch (e) {} });
+        nodes = P.bands.map(b => { const n = ctx.createBiquadFilter(); n.type = b.t || 'peaking'; return n; });
+        let prev = i; nodes.forEach(n => { prev.connect(n); prev = n; }); prev.connect(o);
+        inst.retune();
+      },
+      retune() { const t = ctx.currentTime;
+        P.bands.forEach((b, q) => { const n = nodes[q]; if (!n) return;
+          n.frequency.setTargetAtTime(clamp(b.f, EQ_F0, EQ_F1), t, 0.01); n.Q.setTargetAtTime(clamp(b.q || 1, 0.1, 18), t, 0.01);
+          n.gain.setTargetAtTime(b.t === 'highpass' || b.t === 'lowpass' ? 0 : clamp(b.g || 0, -EQ_DB, EQ_DB), t, 0.01); });
+        o.gain.setTargetAtTime(Math.pow(10, (P.out || 0) / 20), t, 0.01); },
+      response(freqs) {                                                // curva total en dB
+        const out = new Float32Array(freqs.length), m = new Float32Array(freqs.length), ph = new Float32Array(freqs.length);
+        nodes.forEach((n, q) => { const b = P.bands[q]; if (!b) return;
+          const T = b.t || 'peaking'; if (n.type !== T) n.type = T;
+          n.frequency.value = clamp(b.f, EQ_F0, EQ_F1); n.Q.value = clamp(b.q || 1, 0.1, 18); n.gain.value = T === 'highpass' || T === 'lowpass' ? 0 : clamp(b.g || 0, -EQ_DB, EQ_DB);
+          n.getFrequencyResponse(freqs, m, ph); for (let z = 0; z < freqs.length; z++) out[z] += 20 * Math.log10(Math.max(m[z], 1e-6)); });
+        return out; },
+      set(id, v) { P[id] = v; inst.retune(); },
+      dispose() { nodes.forEach(n => { try { n.disconnect(); } catch (e) {} }); [i, o].forEach(n => { try { n.disconnect(); } catch (e) {} }); }
+    };
+    inst.rebuild(); return inst;
+  }
+};
+function eqUI(i, k, s) {
+  const P = s.p; if (!Array.isArray(P.bands)) P.bands = [];
+  const inst = () => { const f = MIXN[i] && MIXN[i].fx[k]; return f && f.inst; };
+  const wrap = h('div', { class: 'eqbox' }), cv = h('canvas', { class: 'eqcv' }), info = h('div', { class: 'eqinfo' });
+  const FR = new Float32Array(220).map((_, q) => EQ_F0 * Math.pow(EQ_F1 / EQ_F0, q / 219));
+  let sel = -1, W = 300, H = 220;
+  const fx = (f) => Math.log(f / EQ_F0) / Math.log(EQ_F1 / EQ_F0) * W, xf = (x) => EQ_F0 * Math.pow(EQ_F1 / EQ_F0, clamp(x / W, 0, 1));
+  const gy = (g) => H / 2 - g / EQ_DB * (H / 2 - 10), yg = (y) => clamp((H / 2 - y) / (H / 2 - 10) * EQ_DB, -EQ_DB, EQ_DB);
+  const push = (rebuild) => { const n = inst(); if (n) { rebuild ? n.rebuild() : n.retune(); } save(); draw(); };
+  const draw = () => {
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; W = Math.max(100, r.width || 300); H = 220;
+    if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+    c.fillStyle = '#12161a'; c.fillRect(0, 0, W, H);
+    c.strokeStyle = '#242c34'; c.lineWidth = 1; c.fillStyle = '#6d7985'; c.font = '10px sans-serif';
+    for (const f of [30, 50, 100, 200, 500, 1000, 2000, 5000, 10000]) { const x = fx(f); c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); if ([100, 1000, 10000].includes(f)) c.fillText(f >= 1000 ? f / 1000 + 'k' : f, x + 3, H - 4); }
+    for (const g of [-12, -6, 0, 6, 12]) { const y = gy(g); c.strokeStyle = g === 0 ? '#3b4650' : '#1d242b'; c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); c.fillText((g > 0 ? '+' : '') + g, 3, y - 2); }
+    const n = inst(), db = n && n.response ? n.response(FR) : null;
+    if (db) { c.beginPath(); FR.forEach((f, q) => { const x = fx(f), y = gy(clamp(db[q], -EQ_DB, EQ_DB)); q ? c.lineTo(x, y) : c.moveTo(x, y); });
+      c.strokeStyle = '#ffb347'; c.lineWidth = 2.2; c.stroke(); c.lineTo(W, gy(0)); c.lineTo(0, gy(0)); c.closePath(); c.fillStyle = 'rgba(255,179,71,.14)'; c.fill(); }
+    P.bands.forEach((b, q) => { const x = fx(b.f), y = gy(b.t === 'highpass' || b.t === 'lowpass' ? 0 : b.g);
+      c.beginPath(); c.arc(x, y, q === sel ? 13 : 11, 0, 7); c.fillStyle = q === sel ? '#ffb347' : '#2b3946'; c.fill(); c.lineWidth = 2; c.strokeStyle = q === sel ? '#fff' : '#ffb347'; c.stroke();
+      c.fillStyle = q === sel ? '#1a1208' : '#ffd9a0'; c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(q + 1), x, y + 0.5); c.textAlign = 'left'; c.textBaseline = 'alphabetic'; });
+    if (!P.bands.length) { c.fillStyle = '#8a96a2'; c.font = '13px sans-serif'; c.textAlign = 'center'; c.fillText('Tocá para crear una banda', W / 2, H / 2 - 14); c.textAlign = 'left'; }
+    paintInfo();
+  };
+  const fmtQ = (q) => q.toFixed(q < 1 ? 2 : 1);
+  const paintInfo = () => {
+    info.innerHTML = '';
+    const b = P.bands[sel];
+    if (!b) { info.append(h('small', {}, 'Tocar: crear banda · Doble toque: borrarla · Mantener y subir/bajar: Q (arriba = más ancha, abajo = más angosta)')); return; }
+    const ty = h('select', { class: 'ampmod', 'aria-label': 'Tipo de banda' }, EQ_TYPES.map(([id, nm]) => h('option', { value: id }, nm)));
+    ty.value = b.t || 'peaking'; ty.onchange = () => { b.t = ty.value; if (b.t === 'highpass' || b.t === 'lowpass') b.g = 0; push(true); };
+    info.append(h('b', {}, 'Banda ' + (sel + 1)), ty, h('span', {}, fmtHz(b.f)), h('span', {}, (b.g > 0 ? '+' : '') + (b.g || 0).toFixed(1) + ' dB'), h('span', {}, 'Q ' + fmtQ(b.q || 1)));
+  };
+  // gestos
+  let drag = null, lastTap = { t: 0, q: -1 };
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const hit = (x, y) => { let best = -1, bd = 22; P.bands.forEach((b, q) => { const d = Math.hypot(fx(b.f) - x, gy(b.t === 'highpass' || b.t === 'lowpass' ? 0 : b.g) - y); if (d < bd) { bd = d; best = q; } }); return best; };
+  cv.addEventListener('pointerdown', (e) => {
+    cv.setPointerCapture(e.pointerId); const [x, y] = pos(e), q = hit(x, y);
+    drag = { q, x0: x, y0: y, moved: false, qmode: false, q0: q >= 0 ? (P.bands[q].q || 1) : 1, timer: null };
+    if (q >= 0) { sel = q; drag.timer = setTimeout(() => { if (drag && !drag.moved) { drag.qmode = true; drag.y0 = drag.ly || drag.y0; if (navigator.vibrate) try { navigator.vibrate(15); } catch (er) {} draw(); } }, 380); draw(); }
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!drag) return; const [x, y] = pos(e); drag.ly = y;
+    if (drag.q < 0) return;
+    const b = P.bands[drag.q]; if (!b) return;
+    if (drag.qmode) { b.q = clamp(drag.q0 * Math.pow(2, (y - drag.y0) / 50), 0.1, 18); push(false); return; }   // hacia arriba baja la Q, hacia abajo la sube
+    if (!drag.moved && Math.hypot(x - drag.x0, y - drag.y0) < 6) return;
+    drag.moved = true; clearTimeout(drag.timer);
+    b.f = xf(x); if (b.t !== 'highpass' && b.t !== 'lowpass') b.g = Math.round(yg(y) * 10) / 10; push(false);
+  });
+  const end = (e) => {
+    if (!drag) return; clearTimeout(drag.timer); const d = drag; drag = null;
+    if (d.moved || d.qmode) { push(false); return; }
+    const [x, y] = pos(e), now = Date.now();
+    if (d.q >= 0) {
+      if (lastTap.q === d.q && now - lastTap.t < 320) { P.bands.splice(d.q, 1); sel = -1; lastTap = { t: 0, q: -1 }; push(true); return; }   // doble toque: borrar
+      lastTap = { t: now, q: d.q }; sel = d.q; draw(); return;
+    }
+    P.bands.push({ f: Math.round(xf(x)), g: Math.round(yg(y) * 10) / 10, q: 1, t: 'peaking' });   // toque en vacío: crear
+    sel = P.bands.length - 1; lastTap = { t: now, q: sel }; push(true);
+  };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', () => { if (drag) { clearTimeout(drag.timer); drag = null; } });
+  const out = withK('fx:' + i + ':' + k + ':eq', 'Flora EQ', () => { const q = FXTYPES.eq.params[0];
+    return knob(q[1], { min: q[2], max: q[3], value: P.out === undefined ? 0 : P.out, def: q[4], fmt: q[5], step: q[7], onChange: v => { P.out = v; const n = inst(); if (n) n.set('out', v); save(); } }); });
+  wrap.append(cv, info, h('div', { class: 'krow' }, out));
+  new ResizeObserver(() => draw()).observe(cv); setTimeout(draw, 0);
+  return wrap;
+}
 const mixCfg = (i) => (i === 0 ? S.mixer.master : S.mixer.ins[i - 1]);
 function mixNodes(i) {
   if (MIXN[i]) return MIXN[i];
@@ -2672,6 +2778,7 @@ function pedalUI(i, k, s, pre, onRemove) {
 function fxKnobs(i, k, rebuild) {
   const cfg = mixCfg(i), s = cfg.fx[k]; if (!s) return h('div');
   const def = FXTYPES[s.type], nm = (i === 0 ? 'Master' : cfg.name) + ' · ';
+  if (def.skin === 'eq') return eqUI(i, k, s);
   if (def.skin !== 'amp') {
     const row = h('div', { class: 'krow' });
     withK('fx:' + i + ':' + k + ':' + s.type, nm + def.label, () => {
