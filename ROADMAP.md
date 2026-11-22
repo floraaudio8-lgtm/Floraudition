@@ -80,3 +80,4 @@ Pendiente, en este orden sugerido:
 - Flora Valve: aspecto Deluxe Reverb (tolex negro, panel de perillas, tela plateada).
 - Flora Pedal: multiefecto estilo pedalera (amp 6 tipos, modulación 6, ambiente 5), módulos intercambiables desde el display, bypass y borrar. Pendiente: presets/bancos (display 01), pedal de wah/volumen, más módulos.
 - Flora Pedal ahora es un módulo DENTRO de Flora Valve (selector de módulo en el nombre del plugin: Deluxe Reverb / Pedalera). Se migran slots 'pedal' antiguos.
+- Importador MIDI: cada instrumento → canal SF2 Player (programa GM, batería banco 128), pattern y pista propia; tempo importado. Carpeta 'My Midis' con MIDI demo al elegir carpeta; botón 🎵 MIDI, File→Importar MIDI y demo en el catálogo. Pendiente: tempo/compás variables, cuantización fina (hoy 1/16), volumen/pan por canal MIDI, inserts por instrumento.

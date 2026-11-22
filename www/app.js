@@ -138,7 +138,13 @@ function useDefaultSf(ch) {
   const pr = loadGmBuffer().then(buf => {
     const sf = window.SF2.parse(buf), p = ch.params;
     const keep = p.sfDefault !== false && p.preset >= 0 && p.preset < sf.presets.length;
-    const i = keep ? p.preset : (sf.order[0] || 0);
+    let i = keep ? p.preset : (sf.order[0] || 0);
+    if (p.want) {                                           // importador MIDI: banco/programa GM pedidos
+      let j = sf.presets.findIndex(q => q.bank === p.want.bank && q.num === p.want.num);
+      if (j < 0 && p.want.bank !== 128) j = sf.presets.findIndex(q => q.bank === 0 && q.num === p.want.num);
+      if (j < 0 && p.want.bank === 128) j = sf.presets.findIndex(q => q.bank === 128 && q.num === 0);
+      if (j >= 0) i = j; delete p.want;
+    }
     sf.zones = sf.resolve(i);
     p.preset = i; p.presetName = sf.presets[i].name; p.sfName = DEFAULT_SF_NAME; p.sfDefault = true;
     if (S.channels.includes(ch)) { SF.set(ch.id, sf); save(); }
@@ -1944,7 +1950,7 @@ function renderFiles() {
   const box = $('#filesBody'); if (!box) return;
   box.innerHTML = '';
   if (!FS()) { buildFilesDemo(); return; }
-  setTimeout(ensureGmFile, 300);
+  setTimeout(ensureGmFile, 300); setTimeout(ensureMyMidis, 500);
   fsLoadRoot();
   if (!fsRoot) {
     box.append(h('div', { class: 'fempty' },
@@ -1977,6 +1983,7 @@ function renderFiles() {
         flash('Descargando ' + nm + '…');
         FS().downloadFile(u, dir, nm);
       } }, '⬇ Descargar'),
+      h('button', { onclick: openMidiPicker }, '🎵 MIDI'),
       h('button', { onclick: openDemo }, '★ Demo'),
       h('button', { onclick: renderFiles }, '⟳'),
       h('button', { onclick: () => FS().pickRoot() }, 'Cambiar carpeta')));
@@ -1985,7 +1992,7 @@ function renderFiles() {
   if (!list.length) box.append(h('div', { class: 'fempty' }, h('p', {}, 'Carpeta vacía.')));
   box.append(h('div', { class: 'flist' }, list.map(it => {
     const ext = (it.name.split('.').pop() || '').toLowerCase();
-    const icon = it.dir ? '📁' : ext === 'fep' ? '🎼' : ext === 'sf2' ? '🎹' : ext === 'wav' || ext === 'mp3' || ext === 'ogg' ? '🔊' : '📄';
+    const icon = it.dir ? '📁' : ext === 'fep' ? '🎼' : ['mid', 'midi', 'smf'].includes(ext) ? '🎵' : ext === 'sf2' ? '🎹' : ext === 'wav' || ext === 'mp3' || ext === 'ogg' ? '🔊' : '📄';
     return h('button', { class: 'fitem', onclick: () => {
       if (it.dir) { fsPath.push({ id: it.id, name: it.name }); renderFiles(); }
       else if (ext === 'sf2') openSf2File(it);
@@ -1994,6 +2001,7 @@ function renderFiles() {
         const bin = atob(t), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
         addSample(it.name, u8.buffer);
       }
+      else if (['mid', 'midi', 'smf'].includes(ext)) openMidiFile(it);
       else if (ext === 'fep') { const t = FS().readFile(it.id); t ? importProject(b64ToText(t), it.name) : flash('No se pudo leer el archivo'); }
     } }, h('span', { class: 'fic' }, icon), h('span', { class: 'fnm' }, it.name), h('small', {}, it.dir ? '' : fmtSize(it.size)));
   })));
@@ -2001,6 +2009,7 @@ function renderFiles() {
 function buildFiles() { renderFiles(); }
 const CATALOG_URL = 'https://raw.githubusercontent.com/floraaudio8-lgtm/Floraudition/main/catalog.json';
 const DEMO_ITEMS = [
+  { name: 'MIDI demo: Basics in Behavior', desc: '10 instrumentos, cada uno con su canal, pattern y pista (se importa como proyecto).', kind: 'localmid' },
   { name: 'Proyecto demo', desc: 'Acordes, bajo y melodía listos para tocar (en modo SONG).', kind: 'local' },
   { name: 'SoundFont demo', desc: 'Se descarga a la carpeta SoundFonts (necesita internet).', kind: 'sf2', file: 'soundfont_demo.sf2',
     url: 'https://drive.google.com/file/d/1TTXeokZukBcFtWTY8PTzANzVTTKr5GVN/view?usp=drivesdk' }
@@ -2013,7 +2022,7 @@ async function openDemo() {
     box.innerHTML = '';
     for (const it of items) box.append(h('div', { class: 'ditem' },
       h('div', { class: 'dtx' }, h('b', {}, it.name), h('small', {}, it.desc || '')),
-      h('button', { class: 'addbtn', onclick: () => getDemo(it, sh) }, it.kind === 'local' ? 'Abrir' : '⬇ Descargar')));
+      h('button', { class: 'addbtn', onclick: () => getDemo(it, sh) }, it.kind === 'local' || it.kind === 'localmid' ? 'Abrir' : '⬇ Descargar')));
   };
   draw();
   try {                                           // el catálogo en línea puede sumar o cambiar items sin recompilar la app
@@ -2024,6 +2033,7 @@ async function openDemo() {
   } catch (e) { /* sin internet: queda lo incluido en la app */ }
 }
 function getDemo(it, sh) {
+  if (it.kind === 'localmid') { sh.close(); importMidi(b64ToU8(window.DEMO_MID_B64), window.DEMO_MID_NAME); return; }
   if (it.kind === 'local') { sh.close(); importProject(window.FLORA_DEMO, it.name); return; }
   if (!FS() || !fsLoadRoot()) { flash('Primero elegí tu carpeta de trabajo (panel Archivos)'); return; }
   const top = fsPath[0], file = (it.file || 'descarga').replace(/[\\/:*?"<>|]+/g, '');
@@ -2760,7 +2770,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__daw = { openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__daw = { importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {
@@ -2800,6 +2810,92 @@ async function importProject(text, name) {
   saveNow();
   location.reload();                       // arranca limpio con el proyecto cargado
 }
+
+/* =============== importador MIDI (.mid): cada instrumento → su canal SF2 Player, su pattern y su pista de playlist =============== */
+const GM_NAMES = ('Piano de cola,Piano brillante,Piano eléctrico de cola,Piano honky-tonk,Piano eléctrico 1,Piano eléctrico 2,Clavecín,Clavinet,Celesta,Glockenspiel,Caja de música,Vibráfono,Marimba,Xilófono,Campanas tubulares,Dulcimer,' +
+  'Órgano Hammond,Órgano percusivo,Órgano de rock,Órgano de iglesia,Órgano de lengüeta,Acordeón,Armónica,Bandoneón,Guitarra nylon,Guitarra acero,Guitarra jazz,Guitarra limpia,Guitarra muteada,Guitarra overdrive,Guitarra distorsión,Armónicos de guitarra,' +
+  'Bajo acústico,Bajo eléctrico dedos,Bajo eléctrico púa,Bajo fretless,Slap bass 1,Slap bass 2,Bajo sintético 1,Bajo sintético 2,Violín,Viola,Violonchelo,Contrabajo,Cuerdas tremolo,Cuerdas pizzicato,Arpa,Timbales,' +
+  'Cuerdas 1,Cuerdas 2,Cuerdas sintéticas 1,Cuerdas sintéticas 2,Coro aahs,Voz oohs,Voz sintética,Golpe de orquesta,Trompeta,Trombón,Tuba,Trompeta con sordina,Corno francés,Sección de metales,Metales sintéticos 1,Metales sintéticos 2,' +
+  'Sax soprano,Sax alto,Sax tenor,Sax barítono,Oboe,Corno inglés,Fagot,Clarinete,Piccolo,Flauta,Flauta dulce,Flauta de pan,Botella soplada,Shakuhachi,Silbato,Ocarina,' +
+  'Lead cuadrada,Lead diente de sierra,Lead calíope,Lead chiff,Lead charang,Lead voz,Lead quintas,Lead bajo+lead,Pad new age,Pad cálido,Pad polisintético,Pad coro,Pad arco,Pad metálico,Pad halo,Pad barrido,' +
+  'FX lluvia,FX banda sonora,FX cristales,FX atmósfera,FX brillo,FX duendes,FX ecos,FX ciencia ficción,Sitar,Banjo,Shamisen,Koto,Kalimba,Gaita,Violín folk,Shanai,' +
+  'Campanillas,Agogó,Tambor metálico,Taiko,Tom melódico,Tom sintético,Platillo invertido,Ruido de traste,Ruido de respiración,Orilla de mar,Pájaros,Teléfono,Helicóptero,Aplauso,Disparo').split(',');
+function parseMidi(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const tag = (p) => String.fromCharCode(u8[p], u8[p + 1], u8[p + 2], u8[p + 3]);
+  if (u8.length < 14 || tag(0) !== 'MThd') throw new Error('No es un archivo MIDI');
+  const ntr = dv.getUint16(10), div = dv.getUint16(12);
+  if (div & 0x8000) throw new Error('MIDI con tiempo SMPTE no soportado');
+  let pos = 8 + dv.getUint32(4); const insts = new Map(), tempos = []; let ts = [4, 4];
+  for (let t = 0; t < ntr && pos + 8 <= u8.length; t++) {
+    if (tag(pos) !== 'MTrk') break;
+    const end = Math.min(u8.length, pos + 8 + dv.getUint32(pos + 4)); let p = pos + 8, tick = 0, rs = 0, tname = '';
+    const bank = {}, prog = {}, open = new Map();
+    const vl = () => { let v = 0, c; do { c = u8[p++]; v = (v << 7) | (c & 127); } while (c & 128 && p < end); return v; };
+    const get = (ch) => { const k = t + ':' + ch; if (!insts.has(k)) insts.set(k, { ch, track: t, tname: '', notes: [], bank: 0, prog: 0, progSet: false }); return insts.get(k); };
+    while (p < end) {
+      tick += vl(); let st = u8[p];
+      if (st === 0xFF) { const ty = u8[p + 1]; p += 2; const ln = vl(), d = u8.subarray(p, p + ln); p += ln;
+        if (ty === 3 && !tname) tname = new TextDecoder().decode(d); else if (ty === 0x51 && ln === 3) tempos.push([tick, (d[0] << 16) | (d[1] << 8) | d[2]]); else if (ty === 0x58 && ln >= 2 && !tempos.ts) { tempos.ts = 1; ts = [d[0], 1 << d[1]]; } continue; }
+      if (st === 0xF0 || st === 0xF7) { p++; p += vl(); continue; }
+      if (st & 128) { rs = st; p++; } st = rs; const k = st & 0xF0, ch = st & 15;
+      if (k === 0xC0 || k === 0xD0) { const a = u8[p++]; if (k === 0xC0) { prog[ch] = a; const ins = [...insts.values()].find(x => x.track === t && x.ch === ch); if (ins && !ins.progSet && !ins.notes.length) { ins.prog = a; ins.progSet = true; } } continue; }
+      const a = u8[p], b = u8[p + 1]; p += 2;
+      if (k === 0xB0) { if (a === 0) bank[ch] = b; continue; }
+      if (k === 0x90 && b > 0) { const key = ch + ':' + a; if (open.has(key)) { const o = open.get(key); o.d = tick - o.t; } const ins = get(ch);
+        if (!ins.notes.length) { ins.bank = bank[ch] || 0; if (!ins.progSet && prog[ch] != null) { ins.prog = prog[ch]; ins.progSet = true; } } if (!ins.tname) ins.tname = tname;
+        const n = { t: tick, d: 0, p: a, v: b / 127 }; ins.notes.push(n); open.set(key, n); }
+      else if (k === 0x80 || k === 0x90) { const key = ch + ':' + a, o = open.get(key); if (o) { o.d = tick - o.t; open.delete(key); } }
+    }
+    for (const o of open.values()) o.d = Math.max(1, tick - o.t);
+    pos = end;
+  }
+  return { div, ts, tempo: tempos.length ? Math.round(6e7 / tempos[0][1] * 10) / 10 : 120, insts: [...insts.values()].filter(x => x.notes.length) };
+}
+async function importMidi(u8, fname) {
+  let m; try { m = parseMidi(u8); } catch (e) { await dialog({ title: 'No se pudo importar', text: e.message, ok: 'Entendido', cancel: '' }); return; }
+  if (!m.insts.length) { await dialog({ title: 'MIDI vacío', text: 'El archivo no tiene notas.', ok: 'Entendido', cancel: '' }); return; }
+  if (!await dialog({ title: 'Importar MIDI', text: '«' + fname + '»: ' + m.insts.length + ' instrumentos, cada uno con su canal (SF2 Player), su pattern y su pista en la playlist. Reemplaza el proyecto actual. ¿Continuar?', ok: 'Importar' })) return;
+  stop();
+  const st = defaultState(), stepT = m.div / 4, maxS = MAXBARS * STEPS; let cut = false;
+  st.bpm = clamp(m.tempo, 40, 300); st.patterns = {}; st.channels = []; st.playlist = Array.from({ length: Math.max(TRACKS, m.insts.length) }, () => Array(BARS).fill(0));
+  const used = {};
+  m.insts.forEach((ins, i) => {
+    const perc = ins.ch === 9, id = st.nextCh++, pid = st.nextPat++;
+    let nm = perc ? 'Batería' : (GM_NAMES[ins.prog] || 'Instrumento'); used[nm] = (used[nm] || 0) + 1; if (used[nm] > 1) nm += ' ' + used[nm];
+    const ch = { id, type: 'sf2', name: nm, mute: false, defPitch: perc ? 36 : 60, hue: HUES[i % HUES.length], params: defParams('sf2') };
+    ch.params.want = { bank: perc ? 128 : ins.bank === 128 ? 0 : ins.bank, num: perc ? (ins.prog || 0) : ins.prog };
+    st.channels.push(ch);
+    const seen = new Set(), arr = [];
+    for (const n of ins.notes.sort((a, b) => a.t - b.t || a.p - b.p)) {
+      const s = Math.round(n.t / stepT); if (s >= maxS) { cut = true; continue; }
+      const key = s + ':' + n.p; if (seen.has(key)) continue; seen.add(key);
+      arr.push({ s, p: n.p, l: clamp(Math.round(n.d / stepT), 1, maxS - s), v: Math.round(clamp(n.v, 0.05, 1) * 100) / 100 });
+    }
+    st.patterns[pid] = { name: nm, notes: { [id]: arr } };
+    st.playlist[i][0] = pid;
+  });
+  st.cur = +Object.keys(st.patterns)[0]; st.mode = 'song';
+  S = st; saveNow();
+  if (cut) flash('Se recortó lo que pasaba de ' + MAXBARS + ' compases');
+  location.reload();
+}
+function openMidiPicker() {
+  const inp = h('input', { type: 'file', accept: '.mid,.midi,.smf,audio/midi', style: 'display:none' });
+  inp.addEventListener('change', async () => { const f = inp.files && inp.files[0]; inp.remove(); if (f) importMidi(new Uint8Array(await f.arrayBuffer()), f.name); });
+  document.body.append(inp); inp.click();
+}
+const b64ToU8 = (b64) => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+let midisChecked = false;
+function ensureMyMidis() {                                 // al elegir la carpeta de trabajo: crea «My Midis» con el MIDI demo
+  if (midisChecked || !FS() || !fsLoadRoot() || !window.DEMO_MID_B64) return; midisChecked = true;
+  try {
+    const dir = FS().createFolder(fsRoot.id, 'My Midis'); if (!dir) return;
+    const l = fsList(dir); if (l && l.some(x => x.name === window.DEMO_MID_NAME)) return;
+    if (FS().writeFile(dir, window.DEMO_MID_NAME, window.DEMO_MID_B64)) renderFiles();
+  } catch (e) { midisChecked = false; }
+}
+function openMidiFile(it) { const t = FS().readFile(it.id); t ? importMidi(b64ToU8(t), it.name) : flash('No se pudo leer el archivo'); }
 function openProject() {
   const inp = h('input', { type: 'file', accept: '.fep,.FEP', style: 'display:none' });
   inp.addEventListener('change', async () => {
@@ -2828,6 +2924,8 @@ $('#btnFile').addEventListener('click', () => {
   const sh = sheet('File', h('div', { class: 'fmenu' },
     h('button', { onclick: () => { openProject(); sh.close(); } },
       h('b', {}, 'Abrir proyecto'), h('small', {}, 'Elegir un archivo .FEP')),
+    h('button', { onclick: () => { openMidiPicker(); sh.close(); } },
+      h('b', {}, 'Importar MIDI'), h('small', {}, 'Un archivo .mid → un canal, pattern y pista por instrumento')),
     h('button', { onclick: () => { saveProject(); sh.close(); } },
       h('b', {}, 'Guardar proyecto'), h('small', {}, 'Archivo .FEP (Flora Ensamble Project)'))));
 });
