@@ -94,3 +94,4 @@ Pendiente, en este orden sugerido:
 - Playlist ampliada a 1000 compases (BARS=1000); filas guardadas sin ceros finales.
 - File → Nuevo proyecto: pregunta Guardar / No guardar / Cancelar y arranca vacío.
 - Flora Pedal: Noise Gate (ON/OFF, Threshold -70..-20 dB, Release 10..200 ms), automatizable, a tasa de audio.
+- Noise gate pasó a ser un módulo propio de Flora Valve (opción 'Noise gate' en Módulo 1/2); se quitó de la pedalera.

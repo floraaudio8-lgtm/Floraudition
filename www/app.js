@@ -2359,7 +2359,6 @@ const FXTYPES = {
     params: [PED_KN('gain', 'Gain', 0.5), PED_KN('treble', 'Treble', 0.5), PED_KN('middle', 'Middle', 0.5), PED_KN('bass', 'Bass', 0.5), PED_KN('volume', 'Volume', 0.6),
       ['amp', 'Amp type', 0, 6, 2, (v) => PED_AMPS[v], 1, 1], ['mod', 'Modulation', 0, 6, 1, (v) => PED_MODS[v], 1, 1], ['amb', 'Ambience', 0, 5, 4, (v) => PED_AMBS[v], 1, 1],
       PED_KN('depthM', 'Depth', 0.5), PED_KN('speedM', 'Speed', 0.4), PED_KN('depthA', 'Depth', 0.35),
-      ['gate', 'Noise gate', 0, 1, 0, (v) => (v ? 'ON' : 'OFF'), 1, 1], ['gthr', 'Threshold', 0, 1, 0.4, (v) => Math.round(-70 + v * 50) + ' dB', 1, 0], ['grel', 'Release', 0, 1, 0.4, (v) => Math.round(10 + v * 190) + ' ms', 1, 0],
       ['pedPos', 'Pedal', 0, 1, 0.5, pct, 1, 0], ['pedOn', 'Pedal FX', 0, 1, 0, (v) => (v ? 'ON' : 'OFF'), 1, 1], ['pedMode', 'Modo pedal', 0, 1, 0, (v) => (v ? 'VOL' : 'WAH'), 1, 1]],
     make(P) {
       const g = () => ctx.createGain(), bq = (t, f) => { const n = ctx.createBiquadFilter(); n.type = t; n.frequency.value = f; return n; };
@@ -2367,22 +2366,8 @@ const FXTYPES = {
       const bass = bq('lowshelf', 120), mid = bq('peaking', 800), treb = bq('highshelf', 3200), vol = g(), modH = g(), ambH = g(), lpc = bq('lowpass', 6000);
       ws.oversample = '2x'; mid.Q.value = 0.8;
       const ex = { in: g(), out: g(), bp: bq('bandpass', 800), mk: g(), vg: g(), on: -1 }; ex.bp.Q.value = 5; ex.mk.gain.value = 2.4;
-      // noise gate: detector de envolvente a tasa de audio (|x| → filtro → umbral → suavizado) que controla una ganancia
-      const gt = { on: -1, vca: g(), env: ctx.createWaveShaper(), amp: g(), lpF: bq('lowpass', 300), lpS: bq('lowpass', 20), thr: ctx.createWaveShaper(), thr2: ctx.createWaveShaper(), sum: g(), lim: ctx.createWaveShaper(), thrKey: '' };
-      gt.vca.gain.value = 0; gt.env.curve = new Float32Array([1, 0, 1]); gt.amp.gain.value = 30; gt.lim.curve = new Float32Array([0, 0, 1]);
-      gt.lpF.Q.value = gt.lpS.Q.value = 0.5;
-      i.connect(gt.env); gt.env.connect(gt.amp); gt.amp.connect(gt.lpF); gt.amp.connect(gt.lpS); gt.lpF.connect(gt.thr); gt.lpS.connect(gt.thr2); gt.thr.connect(gt.sum); gt.thr2.connect(gt.sum); gt.sum.connect(gt.lim); gt.lim.connect(gt.vca.gain);
-      i.connect(gt.vca);
-      const gateSet = () => {
-        const on = P.gate >= 0.5 ? 1 : 0;
-        if (on !== gt.on) { try { gt.vca.disconnect(); i.disconnect(ex.in); } catch (e) {} gt.on = on; if (on) gt.vca.connect(ex.in); else i.connect(ex.in); }
-        const t = ctx.currentTime, key = String(P.gthr);
-        if (key !== gt.thrKey) { gt.thrKey = key; const lin = Math.pow(10, (-70 + clamp(P.gthr, 0, 1) * 50) / 20) * 0.64 * 30, N = 4096, c = new Float32Array(N);
-          for (let q = 0; q < N; q++) { const x = (q / (N - 1)) * 2 - 1; c[q] = x <= 0 ? 0 : clamp((x - lin * 0.85) / (lin * 0.3), 0, 1); } gt.thr.curve = c; gt.thr2.curve = c; }
-        gt.lpS.frequency.setTargetAtTime(1 / (2 * Math.PI * (0.01 + clamp(P.grel, 0, 1) * 0.19)), t, 0.02);
-      };
       i.connect(ex.in); ex.out.connect(hp); hp.connect(comp); comp.connect(pre); pre.connect(ws); ws.connect(lpc); lpc.connect(body); body.connect(bass); bass.connect(mid); mid.connect(treb); treb.connect(vol); vol.connect(modH);
-      const base = [gt.vca, gt.env, gt.amp, gt.lpF, gt.lpS, gt.thr, gt.thr2, gt.sum, gt.lim, ex.in, ex.out, ex.bp, ex.mk, ex.vg, i, o, pre, ws, comp, body, hp, bass, mid, treb, vol, modH, ambH, lpc];
+      const base = [ex.in, ex.out, ex.bp, ex.mk, ex.vg, i, o, pre, ws, comp, body, hp, bass, mid, treb, vol, modH, ambH, lpc];
       let mod = null, amb = null, mT = -1, aT = -1;
       const secs = () => {
         const mt = Math.round(P.mod), at = Math.round(P.amb);
@@ -2393,7 +2378,7 @@ const FXTYPES = {
       };
       const CURVE = { 1: [0.05, 1.6, 0.8], 2: [0.12, 4, 1.4], 3: [0.2, 10, 2.2], 4: [0.3, 28, 3.2] };
       const inst = { in: i, out: o,
-        retune() { gateSet(); const t = ctx.currentTime, a = Math.round(P.amp), c = CURVE[a];
+        retune() { const t = ctx.currentTime, a = Math.round(P.amp), c = CURVE[a];
           if (c) { ws.curve = tubeCurve(c[0], c[1]); pre.gain.setTargetAtTime(0.4 + P.gain * c[2] * 3, t, 0.02); } else { ws.curve = null; pre.gain.setTargetAtTime(a === 5 ? 1.2 : 1, t, 0.02); }
           if (a === 6) { comp.threshold.value = -34; comp.ratio.value = 10; comp.attack.value = 0.005; comp.release.value = 0.2; comp.knee.value = 8; } else { comp.threshold.value = 0; comp.ratio.value = 1; }
           body.gain.setTargetAtTime(a === 5 ? 5 : 0, t, 0.02); body.Q.value = 1.2; lpc.frequency.setTargetAtTime(a === 4 ? 3800 : a === 3 ? 4800 : a === 5 ? 12000 : 7500, t, 0.02);
@@ -2462,13 +2447,34 @@ const FXTYPES = {
   }
 };
 const PEDAL = FXTYPES.pedal; delete FXTYPES.pedal;
-const VALVE_SLOT = ['Vacío', "Fender '65 Deluxe Reverb", 'Pedalera multiefecto'];
+/* Noise gate como módulo propio de Flora Valve: detector de envolvente a tasa de audio (|x| → filtro → umbral → suavizado) que controla una ganancia */
+const GATE = {
+  params: [['gthr', 'Threshold', 0, 1, 0.4, (v) => Math.round(-70 + v * 50) + ' dB', 1, 0], ['grel', 'Release', 0, 1, 0.4, (v) => Math.round(10 + v * 190) + ' ms', 1, 0]],
+  make(P) {
+    const g = () => ctx.createGain(), bq = (f) => { const n = ctx.createBiquadFilter(); n.type = 'lowpass'; n.frequency.value = f; n.Q.value = 0.5; return n; };
+    const i = g(), o = g(), vca = g(), env = ctx.createWaveShaper(), amp = g(), lpF = bq(300), lpS = bq(20), thr = ctx.createWaveShaper(), thr2 = ctx.createWaveShaper(), sum = g(), lim = ctx.createWaveShaper();
+    vca.gain.value = 0; env.curve = new Float32Array([1, 0, 1]); amp.gain.value = 30; lim.curve = new Float32Array([0, 0, 1]);
+    i.connect(env); env.connect(amp); amp.connect(lpF); amp.connect(lpS); lpF.connect(thr); lpS.connect(thr2); thr.connect(sum); thr2.connect(sum); sum.connect(lim); lim.connect(vca.gain);
+    i.connect(vca); vca.connect(o);
+    const all = [i, o, vca, env, amp, lpF, lpS, thr, thr2, sum, lim]; let key = '';
+    const inst = { in: i, out: o,
+      retune() { const t = ctx.currentTime, k = String(P.gthr);
+        if (k !== key) { key = k; const lin = Math.pow(10, (-70 + clamp(P.gthr, 0, 1) * 50) / 20) * 0.64 * 30, N = 4096, c = new Float32Array(N);
+          for (let q = 0; q < N; q++) { const x = (q / (N - 1)) * 2 - 1; c[q] = x <= 0 ? 0 : clamp((x - lin * 0.85) / (lin * 0.3), 0, 1); } thr.curve = c; thr2.curve = c; }
+        lpS.frequency.setTargetAtTime(1 / (2 * Math.PI * (0.01 + clamp(P.grel, 0, 1) * 0.19)), t, 0.02); },
+      set(id, v) { P[id] = v; inst.retune(); },
+      dispose() { all.forEach(n => { try { n.disconnect(); } catch (e) {} }); } };
+    inst.retune(); return inst;
+  }
+};
+const VALVE_SLOT = ['Vacío', "Fender '65 Deluxe Reverb", 'Pedalera multiefecto', 'Noise gate'];
 const VALVE_MODS = ["Fender '65 Deluxe Reverb", 'Pedalera multiefecto'];
 const AMP_PARAMS = FXTYPES.valve.params.slice();
 FXTYPES.valve.params.push(['module', 'Módulo', 0, 1, 0, (v) => VALVE_MODS[v], 1, 1]);
-FXTYPES.valve.params.push(['m1', 'Módulo 1', 0, 2, 1, (v) => VALVE_SLOT[v], 1, 1], ['m2', 'Módulo 2', 0, 2, 0, (v) => VALVE_SLOT[v], 1, 1]);
+FXTYPES.valve.params.push(['m1', 'Módulo 1', 0, 3, 1, (v) => VALVE_SLOT[v], 1, 1], ['m2', 'Módulo 2', 0, 3, 0, (v) => VALVE_SLOT[v], 1, 1]);
 for (const q of PEDAL.params) FXTYPES.valve.params.push(['p_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]]);
 for (const q of AMP_PARAMS) FXTYPES.valve.params.push(['b_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]]);
+for (const q of GATE.params) FXTYPES.valve.params.push(['g_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]], ['b_g_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]]);
 for (const q of PEDAL.params) FXTYPES.valve.params.push(['b_p_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]]);
 const _ampMake = FXTYPES.valve.make;
 FXTYPES.valve.make = function (P) {                      // Flora Valve: hasta 2 módulos en serie (cada uno: vacío / amp Deluxe Reverb / pedalera)
@@ -2476,18 +2482,18 @@ FXTYPES.valve.make = function (P) {                      // Flora Valve: hasta 2
   for (const q of FXTYPES.valve.params) if (P[q[0]] === undefined) P[q[0]] = q[4];
   const view = (pre) => new Proxy(P, { get: (t, k) => t[pre + k], set: (t, k, v) => { t[pre + k] = v; return true; } });
   const i = ctx.createGain(), o = ctx.createGain();
-  const mkSlot = (n, ampPre, pedPre) => {
-    const sl = { n, ampPre, pedPre, in: ctx.createGain(), out: ctx.createGain(), inst: null, type: 0 };
+  const mkSlot = (n, ampPre, pedPre, gatePre) => {
+    const sl = { n, ampPre, pedPre, gatePre, in: ctx.createGain(), out: ctx.createGain(), inst: null, type: 0 };
     sl.build = () => {
-      const t = clamp(Math.round(P['m' + n]), 0, 2);
+      const t = clamp(Math.round(P['m' + n]), 0, 3);
       if (sl.inst) { sl.inst.dispose(); sl.inst = null; } try { sl.in.disconnect(); } catch (e) {}
       sl.type = t;
-      if (t === 1) sl.inst = _ampMake(view(ampPre)); else if (t === 2) sl.inst = PEDAL.make(view(pedPre));
+      if (t === 1) sl.inst = _ampMake(view(ampPre)); else if (t === 2) sl.inst = PEDAL.make(view(pedPre)); else if (t === 3) sl.inst = GATE.make(view(gatePre));
       if (sl.inst) { sl.in.connect(sl.inst.in); sl.inst.out.connect(sl.out); } else sl.in.connect(sl.out);
     };
     sl.build(); return sl;
   };
-  const s1 = mkSlot(1, '', 'p_'), s2 = mkSlot(2, 'b_', 'b_p_');
+  const s1 = mkSlot(1, '', 'p_', 'g_'), s2 = mkSlot(2, 'b_', 'b_p_', 'b_g_');
   i.connect(s1.in); s1.out.connect(s2.in); s2.out.connect(o);
   return { in: i, o: 0, out: o,
     set(id, v) {
@@ -2495,7 +2501,7 @@ FXTYPES.valve.make = function (P) {                      // Flora Valve: hasta 2
       if (id === 'm1') return s1.build(); if (id === 'm2') return s2.build();
       const sl = id.startsWith('b_') ? s2 : s1, rest = id.startsWith('b_') ? id.slice(2) : id;
       if (!sl.inst) return;
-      if (rest.startsWith('p_')) { if (sl.type === 2) sl.inst.set(rest.slice(2), v); } else if (sl.type === 1 && rest !== 'module') sl.inst.set(rest, v);
+      if (rest.startsWith('g_')) { if (sl.type === 3) sl.inst.set(rest.slice(2), v); } else if (rest.startsWith('p_')) { if (sl.type === 2) sl.inst.set(rest.slice(2), v); } else if (sl.type === 1 && rest !== 'module') sl.inst.set(rest, v);
     },
     dispose() { s1.inst && s1.inst.dispose(); s2.inst && s2.inst.dispose(); [i, o, s1.in, s1.out, s2.in, s2.out].forEach(n => { try { n.disconnect(); } catch (e) {} }); } };
 };
@@ -2631,9 +2637,6 @@ function pedalUI(i, k, s, pre, onRemove) {
   const paintOn = () => { onBtn.classList.toggle('on', kOn.k.getValue() >= 0.5); modeBtn.textContent = kMode.k.getValue() >= 0.5 ? 'VOL' : 'WAH'; pedBar.classList.toggle('off', kOn.k.getValue() < 0.5); };
   kOn.bind(paintOn); kMode.bind(paintOn); paintOn();
   holdAuto(onBtn, () => kOn.k.autoInfo); holdAuto(modeBtn, () => kMode.k.autoInfo);
-  const kG = pk('gate'), gBtn = h('button', { class: 'pled2' + (kG.k.getValue() >= 0.5 ? ' on' : ''), onclick: () => kG.k.setValue(kG.k.getValue() >= 0.5 ? 0 : 1, true) }, h('i'), 'NOISE GATE');
-  kG.bind(() => gBtn.classList.toggle('on', kG.k.getValue() >= 0.5)); holdAuto(gBtn, () => kG.k.autoInfo);
-  const gateRow = h('div', { class: 'pgate' }, gBtn, kn('gthr'), kn('grel'), kG.k);
   const expRow = h('div', { class: 'pexp' }, h('div', { class: 'pexc' }, onBtn, modeBtn), pedBar, kPos.k, kOn.k, kMode.k);
   const power = h('button', { class: 'ppad' + (s.on ? ' on' : ''), onclick: () => { s.on = !s.on; rewire(i); save(); power.classList.toggle('on', s.on); } }, 'BYPASS', h('small', {}, 'activar / saltear'));
   wrap.append(
@@ -2643,7 +2646,7 @@ function pedalUI(i, k, s, pre, onRemove) {
       module('AMP TYPE', 'amp', PED_AMPS, []),
       module('MODULATION', 'mod', PED_MODS, [kn('depthM', 'Depth'), kn('speedM', 'Speed')]),
       module('AMBIENCE', 'amb', PED_AMBS, [kn('depthA', 'Depth')])),
-    gateRow, expRow,
+    expRow,
     h('div', { class: 'pfoot' }, h('div', { class: 'plogo' }, 'Flora', h('b', {}, 'Pedal')), power));
   return wrap;
 }
@@ -2679,7 +2682,14 @@ function fxKnobs(i, k, rebuild) {
         h('div', { class: 'amppanel' }, row), h('div', { class: 'ampgrille' }, h('div', { class: 'amplogo' }, 'Flora')));
     } else if (t === 2) {
       body = withK('fx:' + i + ':' + k + ':' + s.type + (n === 1 ? ':ped' : ':s2p'), nm + 'Pedalera ' + n, () => pedalUI(i, k, s, n === 1 ? '' : 'b_', () => setT(0)));
-    } else body = h('div', { class: 'modempty' }, 'Módulo vacío: elegí un amplificador o la pedalera.');
+    } else if (t === 3) {
+      const gp = n === 1 ? 'g_' : 'b_g_', row = h('div', { class: 'krow' });
+      withK('fx:' + i + ':' + k + ':' + s.type + (n === 1 ? ':gate' : ':s2g'), nm + 'Noise gate ' + n, () => {
+        for (const [id, label, min, max, d, fmt, curve, step] of GATE.params) { const key = gp + id;
+          row.append(knob(label, { min, max, value: s.p[key], def: d, fmt, curve, step, onChange: v => live(key, v) })); }
+      });
+      body = h('div', { class: 'gatebox' }, h('div', { class: 'ptit' }, h('i'), 'FLORA NOISE GATE'), row, h('small', {}, 'Silencia la señal por debajo del umbral (corta zumbidos y ruido entre notas)'));
+    } else body = h('div', { class: 'modempty' }, 'Módulo vacío: elegí un amplificador, la pedalera o el noise gate.');
     wrap.append(h('div', { class: 'modslot' }, head, body));
   });
   return wrap;
