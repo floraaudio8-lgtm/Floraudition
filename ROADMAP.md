@@ -93,3 +93,4 @@ Pendiente, en este orden sugerido:
 - Demo Guitar Test: al elegir la carpeta se crea My Proyects/Guitar Test/ con Guitar Test.FEP y .ogg (www/demo_project.js). Requiere ultimate_guitar_kit_2.SF2 en la carpeta.
 - Playlist ampliada a 1000 compases (BARS=1000); filas guardadas sin ceros finales.
 - File → Nuevo proyecto: pregunta Guardar / No guardar / Cancelar y arranca vacío.
+- Flora Pedal: Noise Gate (ON/OFF, Threshold -70..-20 dB, Release 10..200 ms), automatizable, a tasa de audio.

@@ -2359,6 +2359,7 @@ const FXTYPES = {
     params: [PED_KN('gain', 'Gain', 0.5), PED_KN('treble', 'Treble', 0.5), PED_KN('middle', 'Middle', 0.5), PED_KN('bass', 'Bass', 0.5), PED_KN('volume', 'Volume', 0.6),
       ['amp', 'Amp type', 0, 6, 2, (v) => PED_AMPS[v], 1, 1], ['mod', 'Modulation', 0, 6, 1, (v) => PED_MODS[v], 1, 1], ['amb', 'Ambience', 0, 5, 4, (v) => PED_AMBS[v], 1, 1],
       PED_KN('depthM', 'Depth', 0.5), PED_KN('speedM', 'Speed', 0.4), PED_KN('depthA', 'Depth', 0.35),
+      ['gate', 'Noise gate', 0, 1, 0, (v) => (v ? 'ON' : 'OFF'), 1, 1], ['gthr', 'Threshold', 0, 1, 0.4, (v) => Math.round(-70 + v * 50) + ' dB', 1, 0], ['grel', 'Release', 0, 1, 0.4, (v) => Math.round(10 + v * 190) + ' ms', 1, 0],
       ['pedPos', 'Pedal', 0, 1, 0.5, pct, 1, 0], ['pedOn', 'Pedal FX', 0, 1, 0, (v) => (v ? 'ON' : 'OFF'), 1, 1], ['pedMode', 'Modo pedal', 0, 1, 0, (v) => (v ? 'VOL' : 'WAH'), 1, 1]],
     make(P) {
       const g = () => ctx.createGain(), bq = (t, f) => { const n = ctx.createBiquadFilter(); n.type = t; n.frequency.value = f; return n; };
@@ -2366,8 +2367,22 @@ const FXTYPES = {
       const bass = bq('lowshelf', 120), mid = bq('peaking', 800), treb = bq('highshelf', 3200), vol = g(), modH = g(), ambH = g(), lpc = bq('lowpass', 6000);
       ws.oversample = '2x'; mid.Q.value = 0.8;
       const ex = { in: g(), out: g(), bp: bq('bandpass', 800), mk: g(), vg: g(), on: -1 }; ex.bp.Q.value = 5; ex.mk.gain.value = 2.4;
+      // noise gate: detector de envolvente a tasa de audio (|x| → filtro → umbral → suavizado) que controla una ganancia
+      const gt = { on: -1, vca: g(), env: ctx.createWaveShaper(), amp: g(), lpF: bq('lowpass', 300), lpS: bq('lowpass', 20), thr: ctx.createWaveShaper(), thr2: ctx.createWaveShaper(), sum: g(), lim: ctx.createWaveShaper(), thrKey: '' };
+      gt.vca.gain.value = 0; gt.env.curve = new Float32Array([1, 0, 1]); gt.amp.gain.value = 30; gt.lim.curve = new Float32Array([0, 0, 1]);
+      gt.lpF.Q.value = gt.lpS.Q.value = 0.5;
+      i.connect(gt.env); gt.env.connect(gt.amp); gt.amp.connect(gt.lpF); gt.amp.connect(gt.lpS); gt.lpF.connect(gt.thr); gt.lpS.connect(gt.thr2); gt.thr.connect(gt.sum); gt.thr2.connect(gt.sum); gt.sum.connect(gt.lim); gt.lim.connect(gt.vca.gain);
+      i.connect(gt.vca);
+      const gateSet = () => {
+        const on = P.gate >= 0.5 ? 1 : 0;
+        if (on !== gt.on) { try { gt.vca.disconnect(); i.disconnect(ex.in); } catch (e) {} gt.on = on; if (on) gt.vca.connect(ex.in); else i.connect(ex.in); }
+        const t = ctx.currentTime, key = String(P.gthr);
+        if (key !== gt.thrKey) { gt.thrKey = key; const lin = Math.pow(10, (-70 + clamp(P.gthr, 0, 1) * 50) / 20) * 0.64 * 30, N = 4096, c = new Float32Array(N);
+          for (let q = 0; q < N; q++) { const x = (q / (N - 1)) * 2 - 1; c[q] = x <= 0 ? 0 : clamp((x - lin * 0.85) / (lin * 0.3), 0, 1); } gt.thr.curve = c; gt.thr2.curve = c; }
+        gt.lpS.frequency.setTargetAtTime(1 / (2 * Math.PI * (0.01 + clamp(P.grel, 0, 1) * 0.19)), t, 0.02);
+      };
       i.connect(ex.in); ex.out.connect(hp); hp.connect(comp); comp.connect(pre); pre.connect(ws); ws.connect(lpc); lpc.connect(body); body.connect(bass); bass.connect(mid); mid.connect(treb); treb.connect(vol); vol.connect(modH);
-      const base = [ex.in, ex.out, ex.bp, ex.mk, ex.vg, i, o, pre, ws, comp, body, hp, bass, mid, treb, vol, modH, ambH, lpc];
+      const base = [gt.vca, gt.env, gt.amp, gt.lpF, gt.lpS, gt.thr, gt.thr2, gt.sum, gt.lim, ex.in, ex.out, ex.bp, ex.mk, ex.vg, i, o, pre, ws, comp, body, hp, bass, mid, treb, vol, modH, ambH, lpc];
       let mod = null, amb = null, mT = -1, aT = -1;
       const secs = () => {
         const mt = Math.round(P.mod), at = Math.round(P.amb);
@@ -2378,7 +2393,7 @@ const FXTYPES = {
       };
       const CURVE = { 1: [0.05, 1.6, 0.8], 2: [0.12, 4, 1.4], 3: [0.2, 10, 2.2], 4: [0.3, 28, 3.2] };
       const inst = { in: i, out: o,
-        retune() { const t = ctx.currentTime, a = Math.round(P.amp), c = CURVE[a];
+        retune() { gateSet(); const t = ctx.currentTime, a = Math.round(P.amp), c = CURVE[a];
           if (c) { ws.curve = tubeCurve(c[0], c[1]); pre.gain.setTargetAtTime(0.4 + P.gain * c[2] * 3, t, 0.02); } else { ws.curve = null; pre.gain.setTargetAtTime(a === 5 ? 1.2 : 1, t, 0.02); }
           if (a === 6) { comp.threshold.value = -34; comp.ratio.value = 10; comp.attack.value = 0.005; comp.release.value = 0.2; comp.knee.value = 8; } else { comp.threshold.value = 0; comp.ratio.value = 1; }
           body.gain.setTargetAtTime(a === 5 ? 5 : 0, t, 0.02); body.Q.value = 1.2; lpc.frequency.setTargetAtTime(a === 4 ? 3800 : a === 3 ? 4800 : a === 5 ? 12000 : 7500, t, 0.02);
@@ -2616,6 +2631,9 @@ function pedalUI(i, k, s, pre, onRemove) {
   const paintOn = () => { onBtn.classList.toggle('on', kOn.k.getValue() >= 0.5); modeBtn.textContent = kMode.k.getValue() >= 0.5 ? 'VOL' : 'WAH'; pedBar.classList.toggle('off', kOn.k.getValue() < 0.5); };
   kOn.bind(paintOn); kMode.bind(paintOn); paintOn();
   holdAuto(onBtn, () => kOn.k.autoInfo); holdAuto(modeBtn, () => kMode.k.autoInfo);
+  const kG = pk('gate'), gBtn = h('button', { class: 'pled2' + (kG.k.getValue() >= 0.5 ? ' on' : ''), onclick: () => kG.k.setValue(kG.k.getValue() >= 0.5 ? 0 : 1, true) }, h('i'), 'NOISE GATE');
+  kG.bind(() => gBtn.classList.toggle('on', kG.k.getValue() >= 0.5)); holdAuto(gBtn, () => kG.k.autoInfo);
+  const gateRow = h('div', { class: 'pgate' }, gBtn, kn('gthr'), kn('grel'), kG.k);
   const expRow = h('div', { class: 'pexp' }, h('div', { class: 'pexc' }, onBtn, modeBtn), pedBar, kPos.k, kOn.k, kMode.k);
   const power = h('button', { class: 'ppad' + (s.on ? ' on' : ''), onclick: () => { s.on = !s.on; rewire(i); save(); power.classList.toggle('on', s.on); } }, 'BYPASS', h('small', {}, 'activar / saltear'));
   wrap.append(
@@ -2625,7 +2643,7 @@ function pedalUI(i, k, s, pre, onRemove) {
       module('AMP TYPE', 'amp', PED_AMPS, []),
       module('MODULATION', 'mod', PED_MODS, [kn('depthM', 'Depth'), kn('speedM', 'Speed')]),
       module('AMBIENCE', 'amb', PED_AMBS, [kn('depthA', 'Depth')])),
-    expRow,
+    gateRow, expRow,
     h('div', { class: 'pfoot' }, h('div', { class: 'plogo' }, 'Flora', h('b', {}, 'Pedal')), power));
   return wrap;
 }

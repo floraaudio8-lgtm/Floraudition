@@ -632,3 +632,5 @@ button:disabled{box-shadow:none}
 .pedx.off{opacity:.55}.pedxl,.pedxr{position:absolute;bottom:3px;font-size:8px;font-weight:700;color:#8b949c}.pedxl{left:6px}.pedxr{right:6px}
 .pexhid{display:none!important}
 .detout{flex-wrap:wrap}.detout small{width:100%}.rchip.det{width:100%}
+.pgate{display:flex;align-items:center;gap:10px;margin-top:8px;border-top:2px solid #8a929a;padding-top:8px}
+.pgate .knob{transform:scale(.85);margin:-4px 0}
