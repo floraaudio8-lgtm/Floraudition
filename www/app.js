@@ -2049,7 +2049,7 @@ function renderFiles() {
   const box = $('#filesBody'); if (!box) return;
   box.innerHTML = '';
   if (!FS()) { buildFilesDemo(); return; }
-  setTimeout(ensureGmFile, 300); setTimeout(ensureMyMidis, 500);
+  setTimeout(ensureGmFile, 300); setTimeout(ensureMyMidis, 500); setTimeout(ensureMyProjects, 700);
   fsLoadRoot();
   if (!fsRoot) {
     box.append(h('div', { class: 'fempty' },
@@ -2978,7 +2978,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__daw = { applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__daw = { saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {
@@ -3080,21 +3080,29 @@ function saveExported(bytes, name, fmt) {
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   flash('Exportado: ' + name);
 }
-function saveProject() {
+let projectsChecked = false;
+function ensureMyProjects() {                              // al elegir la carpeta de trabajo: crea «My proyecto» (acá van los .FEP, cada uno en su carpeta)
+  if (projectsChecked || !FS() || !fsLoadRoot()) return; projectsChecked = true;
+  try { if (FS().createFolder(fsRoot.id, 'My proyecto') && curPanel === 'files') renderFiles(); } catch (e) { projectsChecked = false; }
+}
+const cleanName = (n) => String(n || '').replace(/[\\/:*?"<>|]+/g, '').replace(/\.fep$/i, '').trim();
+async function saveProject() {
+  const def = cleanName(S.projName) || cleanName(S.patterns[S.cur] && S.patterns[S.cur].name) || 'Proyecto';
+  const asked = await dialog({ title: 'Guardar proyecto', text: FS() && fsLoadRoot() ? 'Se crea una carpeta con este nombre dentro de «My proyecto» y el .FEP va adentro.' : 'Nombre del proyecto:', value: def, input: true, ok: 'Guardar' });
+  if (asked == null) return;
+  const pname = cleanName(asked) || def; S.projName = pname; save();
   const json = JSON.stringify({ fep: 1, app: 'Flora Ensamble', saved: new Date().toISOString(), project: JSON.parse(stateJson()) }, null, 1);
-  const name = projectFileName();
+  const name = pname + '.FEP';
   const bytes = new TextEncoder().encode(json);
-  if (FS() && fsLoadRoot()) {                                         // carpeta de trabajo elegida: se guarda directo ahí
-    let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-    const dir = fsPath[fsPath.length - 1];
-    if (FS().writeFile(dir.id, name, btoa(bin))) { flash('Guardado en «' + dir.name + '»'); if (curPanel === 'files') renderFiles(); return; }
+  const b64 = () => { let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(bin); };
+  if (FS() && fsLoadRoot()) {                                         // carpeta de trabajo elegida: My proyecto / <nombre> / <nombre>.FEP
+    try {
+      const base = FS().createFolder(fsRoot.id, 'My proyecto') || fsRoot.id, dir = FS().createFolder(base, pname);
+      if (dir && FS().writeFile(dir, name, b64())) { flash('Guardado en «My proyecto/' + pname + '»'); if (curPanel === 'files') renderFiles(); return; }
+    } catch (e) { /* cae al guardado manual */ }
     flash('No se pudo guardar en la carpeta; elegí dónde guardarlo');
   }
-  if (window.AndroidBridge && AndroidBridge.saveFile) {            // app Android: selector de guardado del sistema
-    let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
-    AndroidBridge.saveFile(name, btoa(bin));
-    return;
-  }
+  if (window.AndroidBridge && AndroidBridge.saveFile) { AndroidBridge.saveFile(name, b64()); return; }   // selector de guardado del sistema
   const a = h('a', { href: URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' })), download: name });
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }

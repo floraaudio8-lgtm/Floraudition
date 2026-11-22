@@ -89,3 +89,4 @@ Pendiente, en este orden sugerido:
 - Flora Valve: hasta 2 módulos en serie (vacío / Deluxe Reverb / pedalera) con selector y ✕ Quitar por módulo; parámetros independientes por módulo; se migran proyectos con un solo módulo.
 - Flora Pedal: pedal de expresión (HEEL–TOE) en modo WAH o VOL, con botón PEDAL FX on/off; posición, on/off y modo automatizables (mantener presionado).
 - Escala: botón 'Detectar escala' (analiza las notas del pattern y propone las 4 tonalidades más parecidas) + 10 escalas nuevas (modos, menor armónica/melódica, pentatónicas, blues).
+- Proyectos: al elegir carpeta se crea 'My proyecto'; al guardar se pide el nombre y se crea My proyecto/<nombre>/<nombre>.FEP. Pendiente: copiar ahí los samples/SF2 usados.
