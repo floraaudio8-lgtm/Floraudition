@@ -441,9 +441,16 @@ function scheduleStep(step, bar, t) {
     }
   }
 }
+function click(t, accent) {                         // metrónomo: clic corto, más agudo y fuerte en el primer tiempo del compás
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'square'; o.frequency.value = accent ? 1760 : 1175;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(accent ? 0.35 : 0.2, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.06);
+}
 function tick() {
   const t0 = performance.now();
   while (sched.next < ctx.currentTime + 0.14) {
+    if (S.ui.metro && sched.step % 4 === 0) click(sched.next, sched.step === 0);
     scheduleStep(sched.step, sched.bar, sched.next);
     sched.queue.push({ t: sched.next, step: sched.step, bar: sched.bar });
     sched.next += stepDur();
@@ -494,6 +501,8 @@ bpmEl.addEventListener('change', () => setBpm(bpmEl.value));
 $('#bpmDn').onclick = () => setBpm(S.bpm - 1);
 $('#bpmUp').onclick = () => setBpm(S.bpm + 1);
 $('#btnPlay').onclick = () => (playing ? pause() : play());
+{ const mb = $('#btnMetro'); const pm = () => mb.classList.toggle('on', !!S.ui.metro);
+  mb.addEventListener('click', () => { S.ui.metro = !S.ui.metro; pm(); save(); flash(S.ui.metro ? 'Metrónomo activado' : 'Metrónomo apagado'); }); pm(); }
 $('#btnStop').onclick = stop;
 $$('#modeSeg button').forEach(b => b.onclick = () => {
   S.mode = b.dataset.m; sched.step = 0; sched.bar = 0; sched.queue = [];

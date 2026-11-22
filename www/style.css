@@ -602,3 +602,4 @@ button:disabled{box-shadow:none}
 .modsw{display:flex;align-items:center;gap:8px;margin:0 0 6px}.modsw small{font-size:9px;letter-spacing:.15em;color:#aab}
 .ampmod{flex:1;min-width:0;background:#1d1f21;color:#f1f1f1;border:1px solid #6b7076;border-radius:4px;padding:5px 6px;font:italic 600 13px Georgia,serif}
 .amphead .modsw{flex:1;margin:0 8px}
+.tbtn.metro{font-size:20px}.tbtn.metro.on{background:#8a5a10;border-color:var(--ac);color:#ffd27a}
