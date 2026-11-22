@@ -25,7 +25,7 @@ const NN = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const noteName = (n) => NN[n % 12] + Math.floor(n / 12);   // 60 = C5 (convención FL)
 
 /* =============== estado =============== */
-const STEPS = 16, TRACKS = 8, BARS = 32, KEY = 'mobile-daw-v1';
+const STEPS = 16, TRACKS = 8, BARS = 1000, KEY = 'mobile-daw-v1';
 const NINS = 16;
 const mixDefault = () => ({
   master: { vol: 0.85, fx: [null, null, null, null] },
@@ -65,7 +65,8 @@ S.channels.forEach(c => {
 });
 let saveT;
 const usedTracks = () => { let m = 0; S.playlist.forEach((r, t) => { if (r.some(Boolean)) m = t + 1; }); (S.clips || []).forEach(c => { m = Math.max(m, c.t + 1); }); return m; };
-const stateJson = () => JSON.stringify(Object.assign({}, S, { playlist: S.playlist.slice(0, Math.max(TRACKS, usedTracks())) }));
+const stateJson = () => JSON.stringify(Object.assign({}, S, { playlist: S.playlist.slice(0, Math.max(TRACKS, usedTracks())).map(r => { let n = r.length; while (n > 0 && !r[n - 1]) n--; return r.slice(0, n); }) }));   // sin ceros finales: la playlist tiene 1000 compases
+const padPlaylist = () => { for (const r of S.playlist) while (r.length < BARS) r.push(0); };
 function save() {
   clearTimeout(saveT);
   saveT = setTimeout(() => { try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }, 400);
@@ -728,6 +729,7 @@ function initHand() {
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
 }
 function buildPlaylist() {
+  padPlaylist();
   const root = $('#playlist'); root.innerHTML = '';
   const grid = h('div', { class: 'pgrid', id: 'pgrid',
     style: `grid-template-columns:${LABW}px repeat(${BARS},${CELLW}px);grid-template-rows:${RULH}px repeat(${S.playlist.length},${ROWH}px)` });
