@@ -1992,7 +1992,7 @@ function buildFilesDemo() {
     d('📁 Proyectos recientes', [f('Mi primera canción.flp'), f('Beat trap 140.flp'), f('Demo guitarra.flp')], true),
     d('📁 Packs', [d('Drums', [f('Kick 01.wav'), f('Snare 02.wav'), f('HiHat closed.wav'), f('Clap 03.wav')]), d('Bass', [f('808 long.wav'), f('Sub bass.wav')]), d('Vocales', [f('Vox chop 01.wav')])]),
     d('📁 Samples', [f('Percusión'), f('Efectos'), f('Loops')]),
-    d('📁 SoundFonts', [f('GeneralUser GS.sf2'), f('Piano.sf2')]),
+    d('📁 My Soundfonts', [f('GeneralUser GS.sf2'), f('Piano.sf2')]),
     d('📁 Base de datos de plugins', [d('Generadores', [f('SF2 Player'), f('3x Osc')]), d('Efectos', [f('Reverb'), f('Delay'), f('Ecualizador')])]));
 }
 
@@ -2017,10 +2017,10 @@ function flash(msg) {
 const fmtSize = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
 function b64ToText(b64) { const bin = atob(b64); return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))); }
 let gmChecked = false;
-async function ensureGmFile() {                           // deja gm.sf2 (el SoundFont GM de la app) dentro de la carpeta SoundFonts del work folder
+async function ensureGmFile() {                           // deja gm.sf2 (el SoundFont GM de la app) dentro de la carpeta My Soundfonts del work folder
   if (gmChecked || !FS() || !fsLoadRoot()) return; gmChecked = true;
   try {
-    const dir = FS().createFolder(fsRoot.id, 'SoundFonts'); if (!dir) return;
+    const dir = FS().createFolder(fsRoot.id, 'My Soundfonts'); if (!dir) return;
     const l = fsList(dir); if (l && l.some(x => x.name.toLowerCase() === 'gm.sf2')) return;
     const u8 = new Uint8Array(await loadGmBuffer()); let s = '';
     for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
@@ -2078,7 +2078,7 @@ function renderFiles() {
         let nm = nm0 ? nm0.trim().replace(/[\\/:*?"<>|]+/g, '') : decodeURIComponent((u.split('?')[0].split('/').pop() || 'descarga'));
         if (!/\.\w{2,4}$/.test(nm)) nm += '.sf2';
         let dir = cur.id;
-        if (/\.sf2$/i.test(nm)) dir = FS().createFolder(fsPath[0].id, 'SoundFonts') || dir;
+        if (/\.sf2$/i.test(nm)) dir = FS().createFolder(fsPath[0].id, 'My Soundfonts') || dir;
         flash('Descargando ' + nm + '…');
         FS().downloadFile(u, dir, nm);
       } }, '⬇ Descargar'),
@@ -2110,7 +2110,7 @@ const CATALOG_URL = 'https://raw.githubusercontent.com/floraaudio8-lgtm/Floraudi
 const DEMO_ITEMS = [
   { name: 'MIDI demo: Basics in Behavior', desc: '10 instrumentos, cada uno con su canal, pattern y pista (se importa como proyecto).', kind: 'localmid' },
   { name: 'Proyecto demo', desc: 'Acordes, bajo y melodía listos para tocar (en modo SONG).', kind: 'local' },
-  { name: 'SoundFont demo', desc: 'Se descarga a la carpeta SoundFonts (necesita internet).', kind: 'sf2', file: 'soundfont_demo.sf2',
+  { name: 'SoundFont demo', desc: 'Se descarga a la carpeta My Soundfonts (necesita internet).', kind: 'sf2', file: 'soundfont_demo.sf2',
     url: 'https://drive.google.com/file/d/1TTXeokZukBcFtWTY8PTzANzVTTKr5GVN/view?usp=drivesdk' }
 ];
 const driveUrl = (u) => { const g = u.match(/drive\.google\.com\/file\/d\/([\w-]+)/) || u.match(/drive\.google\.com\/(?:open|uc)\?(?:[^#]*&)?id=([\w-]+)/); return g ? 'https://drive.usercontent.google.com/download?id=' + g[1] + '&export=download&confirm=t' : u; };
@@ -2136,7 +2136,7 @@ function getDemo(it, sh) {
   if (it.kind === 'local') { sh.close(); importProject(window.FLORA_DEMO, it.name); return; }
   if (!FS() || !fsLoadRoot()) { flash('Primero elegí tu carpeta de trabajo (panel Archivos)'); return; }
   const top = fsPath[0], file = (it.file || 'descarga').replace(/[\\/:*?"<>|]+/g, '');
-  const dir = it.kind === 'sf2' ? (FS().createFolder(top.id, 'SoundFonts') || top.id) : it.kind === 'fep' ? (FS().createFolder(top.id, 'Proyectos') || top.id) : top.id;
+  const dir = it.kind === 'sf2' ? (FS().createFolder(top.id, 'My Soundfonts') || top.id) : it.kind === 'fep' ? (FS().createFolder(top.id, 'My Proyects') || top.id) : top.id;
   flash('Descargando ' + file + '…'); sh.close();
   FS().downloadFile(driveUrl(it.url), dir, file);
 }
@@ -2774,7 +2774,7 @@ async function restoreSf(ch) {
   const p = ch.params; let ab = null;
   try { if (p.sfKey) ab = await idbOp('readonly', st => st.get(p.sfKey)); } catch (e) {}
   if (!ab) {
-    const it = fsFind(p.sfName, 'SoundFonts');
+    const it = fsFind(p.sfName, 'My Soundfonts');
     const t = it && FS().readFile(it.id);
     if (t) { ab = b64ToU8(t).buffer; cacheSf(ch, p.sfName, ab); }
   }

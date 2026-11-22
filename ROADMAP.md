@@ -30,7 +30,7 @@ Pendiente, en este orden sugerido:
 
 ## Archivos / carpeta de trabajo
 - [x] Al iniciar pide elegir o crear una carpeta (selector del sistema, permiso persistente). La sección Archivos lista y navega esa carpeta, crea carpetas, abre .FEP; FILE → Guardar escribe en la carpeta actual. Solo probado con un simulador en navegador; falta probar en teléfono real.
-- [ ] Carpetas y proyectos por defecto (el usuario los va a pedir): estructura inicial dentro de la carpeta elegida (ej. Proyectos, Samples, SoundFonts) y un proyecto de ejemplo.
+- [ ] Carpetas y proyectos por defecto (el usuario los va a pedir): estructura inicial dentro de la carpeta elegida (ej. Proyectos, Samples, My Soundfonts) y un proyecto de ejemplo.
 - [ ] Cargar .sf2 desde la carpeta de trabajo, reproducir/previsualizar audio, renombrar/borrar archivos.
 
 ## Plugins nativos (decisión del usuario: reemplazan a los "mini VST", que se quitaron en build-21; siguen en el historial de git)
@@ -53,7 +53,7 @@ Pendiente, en este orden sugerido:
 - Servir local: `cd www && python3 -m http.server 8765`
 - Compilar: push a `main` → Actions → Release `build-N` (`FloraEnsamble.apk`).
 
-- [x] Files: botón ⬇ Descargar (URL directa → carpeta SoundFonts del work folder) y tocar un .sf2 lo carga en el primer SF2 Player. Permiso INTERNET agregado. Sin probar en teléfono real.
+- [x] Files: botón ⬇ Descargar (URL directa → carpeta My Soundfonts del work folder) y tocar un .sf2 lo carga en el primer SF2 Player. Permiso INTERNET agregado. Sin probar en teléfono real.
 - [x] Piano roll: carril de velocidad, copiar/cortar/pegar, quantize, legato, invertir, voltear, humanizar, cortar ½, acordes al poner notas (Mayor/Menor/7ma/Min7/Sus4). Pendiente: rango C0–B10, ghost notes, carriles de control, arpegiador, más herramientas.
 - [x] Herramienta mano (✋) en piano roll (barra de herramientas) y playlist (botón en la fila del pattern).
 - [x] Descargar acepta enlaces de Google Drive (file/d/ID, open?id=, uc?id=); pide el nombre del archivo. El archivo debe estar compartido como 'cualquiera con el enlace'.
@@ -71,7 +71,7 @@ Pendiente, en este orden sugerido:
 - [x] Flora Violin: portamento realista (el dedo recorre la cuerda: lineal en semitonos con arranque/frenado suaves, duración según el intervalo, vibrato en pausa, leve caída de presión del arco, roce del dedo y pasada de afinación al llegar). Portamento hasta 800 ms (por defecto 120).
 - [x] Piano roll cómodo: barra de una sola fila (4 herramientas fijas a la izquierda, el resto se desplaza), fila de acciones aparte y ocultable, ayuda como globo que se esconde sola, modo apaisado compacto. Alto de herramientas en teléfono vertical: 263 → 98 px (grilla 420 → 585 px). Ninguna herramienta eliminada.
 - [x] Contenido demo: el SoundFont de ejemplo ahora apunta al nuevo archivo de Drive (app.js y catalog.json).
-- [x] Archivos: gm.sf2 (el SoundFont GM de la app) se deja solo en la carpeta SoundFonts del work folder; tocar cualquier .sf2 lo carga en un SF2 Player (lo crea si no hay) y abre su ventana en el Channel Rack.
+- [x] Archivos: gm.sf2 (el SoundFont GM de la app) se deja solo en la carpeta My Soundfonts del work folder; tocar cualquier .sf2 lo carga en un SF2 Player (lo crea si no hay) y abre su ventana en el Channel Rack.
 - [x] Piano roll: rango completo C0–B10 (132 filas, abre centrado en tus notas) y botón 'Fantasma' (muestra tenues las notas de los otros canales del pattern). Pendiente piano roll: carriles de control (pan, cutoff…), arpegiador, herramientas (cortar, pintar, mute de notas), grupos de notas, propiedades por nota.
 - Flora Violin pulido: DSP más liviano (sin pow por muestra), ruido de crin + chiff de ataque, brillo según velocity, vibrato/deriva humanizados, cuerpo con 8 resonancias + pasa-altos, sala Schroeder, estéreo, sordina, pizzicato. Pendiente: polifonía y modo legato/poli.
 - 3x Osc: nueva interfaz metálica estilo FL (iconos de onda, sliders Phase/Detune, perillas Coarse/Fine/Pan/Level, Phase Rand). Pendiente: AM OSC 3, HQ, más formas (ruido/random).
@@ -84,7 +84,7 @@ Pendiente, en este orden sugerido:
 - Metrónomo (botón ♩ en la barra superior, acento en el primer tiempo). Pendiente: cuenta previa, volumen, grabación.
 - Piano roll: botones reproducir/pausa y stop en la barra de herramientas.
 - Exportar audio (File → Exportar audio): WAV 16/24/32f, MP3 (lamejs), OGG (Opus vía WebCodecs), FLAC (codificador propio, verificado bit a bit); render en tiempo real con barra de compases; se guarda en Exports/ de la carpeta de trabajo. Pendiente: render offline (más rápido que tiempo real), stems por canal, normalizar, MP3 VBR, OGG Vorbis.
-- Al abrir un proyecto se recargan SoundFonts (.sf2: copia en el dispositivo o búsqueda por nombre en la carpeta de trabajo) y samples (búsqueda por nombre si faltan). Si no se encuentran: aviso y ⚠. Antes los .sf2 propios se perdían y volvían a GM. Pendiente: elegir a mano el archivo faltante de un sample; incluir audios dentro del .FEP.
+- Al abrir un proyecto se recargan My Soundfonts (.sf2: copia en el dispositivo o búsqueda por nombre en la carpeta de trabajo) y samples (búsqueda por nombre si faltan). Si no se encuentran: aviso y ⚠. Antes los .sf2 propios se perdían y volvían a GM. Pendiente: elegir a mano el archivo faltante de un sample; incluir audios dentro del .FEP.
 - LFO por canal (apartado propio al final de cada plugin): formas seno/triángulo/sierra/cuadrada/aleatoria, Rate libre o sync al tempo, destino Pitch (st), Pan y Volumen; automatizable. Pendiente: LFO de pitch para el violín, retrigger/fase, más destinos (cutoff).
 - Flora Valve: hasta 2 módulos en serie (vacío / Deluxe Reverb / pedalera) con selector y ✕ Quitar por módulo; parámetros independientes por módulo; se migran proyectos con un solo módulo.
 - Flora Pedal: pedal de expresión (HEEL–TOE) en modo WAH o VOL, con botón PEDAL FX on/off; posición, on/off y modo automatizables (mantener presionado).
