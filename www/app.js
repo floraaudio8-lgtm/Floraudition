@@ -482,6 +482,7 @@ function stop() {
 }
 function syncTransport() {
   const b = $('#btnPlay'); b.textContent = playing ? '❚❚' : '▶'; b.classList.toggle('on', playing);
+  $$('.rplay').forEach(x => { x.textContent = playing ? '❚❚' : '▶'; x.classList.toggle('on', playing); });
 }
 
 /* =============== arriba: tempo, patterns, CPU =============== */
@@ -1740,12 +1741,14 @@ function openRoll(ch) {
   }
   updScale();
   const sep = () => h('span', { class: 'rsep' });
+  const bRPlay = h('button', { class: 'rplay' + (playing ? ' on' : ''), 'aria-label': 'Reproducir / pausa', onclick: () => (playing ? pause() : play()) }, playing ? '❚❚' : '▶');
+  const bRStop = h('button', { 'aria-label': 'Detener', onclick: stop }, '■');
   const bClear = h('button', { onclick: async () => {
     if (await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pushUndo(); pat.notes[ch.id] = []; sel.clear(); fit(); save(); updSel(); }
   } }, 'Limpiar');
   /* una sola fila: las 4 herramientas quedan fijas a la izquierda y el resto se desplaza con el dedo */
   const bar = h('div', { class: 'rbar rbar2 rmain' },
-    h('div', { class: 'rtools' }, bPencil, bErase, bSelT, bHandT),
+    h('div', { class: 'rtools' }, bRPlay, bRStop, bPencil, bErase, bSelT, bHandT),
     bSlide, sep(), bUndo, bRedo, sep(), snapSel, sep(), bChord, bScale, bScSnap, sep(), bVel, bRow3, bGhost, bHelp, bClear);
   const bar3 = h('div', { class: 'rbar rbar2 racc' }, selBtns);
   const ropts = h('div', { class: 'ropts' }, bar, bar3);
