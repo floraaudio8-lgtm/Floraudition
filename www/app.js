@@ -3081,24 +3081,24 @@ function saveExported(bytes, name, fmt) {
   flash('Exportado: ' + name);
 }
 let projectsChecked = false;
-function ensureMyProjects() {                              // al elegir la carpeta de trabajo: crea «My proyecto» (acá van los .FEP, cada uno en su carpeta)
+function ensureMyProjects() {                              // al elegir la carpeta de trabajo: crea «My Proyects» (acá van los .FEP, cada uno en su carpeta)
   if (projectsChecked || !FS() || !fsLoadRoot()) return; projectsChecked = true;
-  try { if (FS().createFolder(fsRoot.id, 'My proyecto') && curPanel === 'files') renderFiles(); } catch (e) { projectsChecked = false; }
+  try { if (FS().createFolder(fsRoot.id, 'My Proyects') && curPanel === 'files') renderFiles(); } catch (e) { projectsChecked = false; }
 }
 const cleanName = (n) => String(n || '').replace(/[\\/:*?"<>|]+/g, '').replace(/\.fep$/i, '').trim();
 async function saveProject() {
   const def = cleanName(S.projName) || cleanName(S.patterns[S.cur] && S.patterns[S.cur].name) || 'Proyecto';
-  const asked = await dialog({ title: 'Guardar proyecto', text: FS() && fsLoadRoot() ? 'Se crea una carpeta con este nombre dentro de «My proyecto» y el .FEP va adentro.' : 'Nombre del proyecto:', value: def, input: true, ok: 'Guardar' });
+  const asked = await dialog({ title: 'Guardar proyecto', text: FS() && fsLoadRoot() ? 'Se crea una carpeta con este nombre dentro de «My Proyects» y el .FEP va adentro.' : 'Nombre del proyecto:', value: def, input: true, ok: 'Guardar' });
   if (asked == null) return;
   const pname = cleanName(asked) || def; S.projName = pname; save();
   const json = JSON.stringify({ fep: 1, app: 'Flora Ensamble', saved: new Date().toISOString(), project: JSON.parse(stateJson()) }, null, 1);
   const name = pname + '.FEP';
   const bytes = new TextEncoder().encode(json);
   const b64 = () => { let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(bin); };
-  if (FS() && fsLoadRoot()) {                                         // carpeta de trabajo elegida: My proyecto / <nombre> / <nombre>.FEP
+  if (FS() && fsLoadRoot()) {                                         // carpeta de trabajo elegida: My Proyects / <nombre> / <nombre>.FEP
     try {
-      const base = FS().createFolder(fsRoot.id, 'My proyecto') || fsRoot.id, dir = FS().createFolder(base, pname);
-      if (dir && FS().writeFile(dir, name, b64())) { flash('Guardado en «My proyecto/' + pname + '»'); if (curPanel === 'files') renderFiles(); return; }
+      const base = FS().createFolder(fsRoot.id, 'My Proyects') || fsRoot.id, dir = FS().createFolder(base, pname);
+      if (dir && FS().writeFile(dir, name, b64())) { flash('Guardado en «My Proyects/' + pname + '»'); if (curPanel === 'files') renderFiles(); return; }
     } catch (e) { /* cae al guardado manual */ }
     flash('No se pudo guardar en la carpeta; elegí dónde guardarlo');
   }
