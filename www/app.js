@@ -2566,7 +2566,6 @@ function pedalUI(i, k, s, pre, onRemove) {
       h('div', { class: 'pkn' }, extra));
   };
   const power = h('button', { class: 'ppad' + (s.on ? ' on' : ''), onclick: () => { s.on = !s.on; rewire(i); save(); power.classList.toggle('on', s.on); } }, 'BYPASS', h('small', {}, 'activar / saltear'));
-  const del = h('button', { class: 'ppad del', onclick: () => onRemove && onRemove() }, 'QUITAR', h('small', {}, 'este módulo'));
   wrap.append(
     h('div', { class: 'ptop' }, h('div', { class: 'pled' }, String(k + 1).padStart(2, '0')),
       h('div', { class: 'pknobs' }, kn('gain'), kn('treble'), kn('middle'), kn('bass'), kn('volume'))),
@@ -2574,7 +2573,7 @@ function pedalUI(i, k, s, pre, onRemove) {
       module('AMP TYPE', 'amp', PED_AMPS, []),
       module('MODULATION', 'mod', PED_MODS, [kn('depthM', 'Depth'), kn('speedM', 'Speed')]),
       module('AMBIENCE', 'amb', PED_AMBS, [kn('depthA', 'Depth')])),
-    h('div', { class: 'pfoot' }, h('div', { class: 'plogo' }, 'Flora', h('b', {}, 'Pedal')), power, del));
+    h('div', { class: 'pfoot' }, h('div', { class: 'plogo' }, 'Flora', h('b', {}, 'Pedal')), power));
   return wrap;
 }
 function fxKnobs(i, k, rebuild) {
