@@ -83,3 +83,4 @@ Pendiente, en este orden sugerido:
 - Importador MIDI: cada instrumento → canal SF2 Player (programa GM, batería banco 128), pattern y pista propia; tempo importado. Carpeta 'My Midis' con MIDI demo al elegir carpeta; botón 🎵 MIDI, File→Importar MIDI y demo en el catálogo. Pendiente: tempo/compás variables, cuantización fina (hoy 1/16), volumen/pan por canal MIDI, inserts por instrumento.
 - Metrónomo (botón ♩ en la barra superior, acento en el primer tiempo). Pendiente: cuenta previa, volumen, grabación.
 - Piano roll: botones reproducir/pausa y stop en la barra de herramientas.
+- Exportar audio (File → Exportar audio): WAV 16/24/32f, MP3 (lamejs), OGG (Opus vía WebCodecs), FLAC (codificador propio, verificado bit a bit); render en tiempo real con barra de compases; se guarda en Exports/ de la carpeta de trabajo. Pendiente: render offline (más rápido que tiempo real), stems por canal, normalizar, MP3 VBR, OGG Vorbis.

@@ -450,7 +450,7 @@ function click(t, accent) {                         // metrónomo: clic corto, m
 function tick() {
   const t0 = performance.now();
   while (sched.next < ctx.currentTime + 0.14) {
-    if (S.ui.metro && sched.step % 4 === 0) click(sched.next, sched.step === 0);
+    if (S.ui.metro && !exporting && sched.step % 4 === 0) click(sched.next, sched.step === 0);
     scheduleStep(sched.step, sched.bar, sched.next);
     sched.queue.push({ t: sched.next, step: sched.step, bar: sched.bar });
     sched.next += stepDur();
@@ -2782,12 +2782,107 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__daw = { importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__daw = { runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {
   const n = ((S.patterns[S.cur] && S.patterns[S.cur].name) || 'Proyecto').replace(/[\\/:*?"<>|]+/g, '').trim() || 'Proyecto';
   return 'Flora Ensamble - ' + n + '.FEP';
+}
+
+/* =============== exportar audio (WAV / MP3 / OGG / FLAC) =============== */
+let exporting = false;
+const EXP_DEF = { fmt: 0, range: 0, sr: 0, wavBits: 16, flacBits: 16, mp3: 192, ogg: 160, tail: 2 };
+function exportDialog() {
+  if (exporting) return;
+  const o = Object.assign({}, EXP_DEF, S.ui.exp || {}), FMTS = ['wav', 'mp3', 'ogg', 'flac'];
+  const row = (lab, el) => h('div', { class: 'xrow' }, h('span', {}, lab), el);
+  const opts = h('div', { class: 'xopts' });
+  const nameIn = h('input', { class: 'dinp', type: 'text', value: projectFileName().replace(/\.FEP$/, '').replace(/^Flora Ensamble - /, '') });
+  const choice = (arr, cur, key, fmt) => seg(arr.map(fmt), Math.max(0, arr.indexOf(cur)), (i) => { o[key] = arr[i]; });
+  const draw = () => {
+    opts.innerHTML = '';
+    const f = FMTS[o.fmt];
+    opts.append(row('Rango', seg(['Canción (playlist)', 'Pattern actual'], o.range, (i) => { o.range = i; })));
+    opts.append(row('Frecuencia', choice([0, 44100, 48000], o.sr, 'sr', v => v ? (v / 1000) + ' kHz' : 'Auto')));
+    if (f === 'wav') opts.append(row('Profundidad', choice([16, 24, 32], o.wavBits, 'wavBits', v => v === 32 ? '32 float' : v + ' bit')));
+    if (f === 'flac') opts.append(row('Profundidad', choice([16, 24], o.flacBits, 'flacBits', v => v + ' bit')));
+    if (f === 'mp3') opts.append(row('Calidad', choice([128, 192, 256, 320], o.mp3, 'mp3', v => v + ' kbps')));
+    if (f === 'ogg') opts.append(row('Calidad', choice([96, 128, 160, 256], o.ogg, 'ogg', v => v + ' kbps')));
+    opts.append(row('Cola final', choice([0, 2, 5], o.tail, 'tail', v => v + ' s')));
+  };
+  draw();
+  const bg = h('div', { class: 'dlg' }), close = () => bg.remove();
+  bg.append(h('div', { class: 'dbox xbox' },
+    h('b', {}, 'Exportar audio'),
+    h('div', { class: 'xfmts' }, seg(['WAV', 'MP3', 'OGG', 'FLAC'], o.fmt, (i) => { o.fmt = i; draw(); })),
+    opts, row('Nombre', nameIn),
+    h('p', { class: 'xnote' }, 'Se renderiza en tiempo real: tarda lo que dura la canción. No toques la reproducción mientras exporta.'),
+    h('div', { class: 'dact' }, h('button', { onclick: close }, 'Cancelar'),
+      h('button', { class: 'ok', onclick: () => { S.ui.exp = o; save(); close(); runExport(o, (nameIn.value || 'Exportación').replace(/[\\/:*?"<>|]+/g, '').trim() || 'Exportación'); } }, 'Exportar'))));
+  $('#overlay').append(bg);
+}
+async function runExport(o, base) {
+  initAudio(); if (ctx.state === 'suspended') await ctx.resume();
+  stop(); exporting = true;
+  const prevMode = S.mode, FMT = ['wav', 'mp3', 'ogg', 'flac'][o.fmt];
+  S.mode = o.range === 1 ? 'pat' : 'song';
+  const totalBars = S.mode === 'pat' ? patBars(S.patterns[S.cur]) : Math.max(1, lastBar());
+  const chunks = [], sp = ctx.createScriptProcessor(4096, 2, 2);
+  let t0 = null, canceled = false, firstT = null, rendered = 0, phase = 'Renderizando';
+  sp.onaudioprocess = (e) => { if (firstT == null) firstT = e.playbackTime; chunks.push([new Float32Array(e.inputBuffer.getChannelData(0)), new Float32Array(e.inputBuffer.getChannelData(1))]); };
+  masterComp.connect(sp); sp.connect(ctx.destination);
+  const bar = h('i'), txt = h('div', { class: 'xtxt' }), sub = h('small', {});
+  const bg = h('div', { class: 'dlg' }, h('div', { class: 'dbox xbox' }, h('b', {}, 'Exportando ' + base + '.' + FMT), h('div', { class: 'xbar' }, bar), txt, sub,
+    h('div', { class: 'dact' }, h('button', { onclick: () => { canceled = true; } }, 'Cancelar'))));
+  $('#overlay').append(bg);
+  const setP = (frac, t, s2) => { bar.style.width = Math.round(clamp(frac, 0, 1) * 100) + '%'; txt.textContent = t; sub.textContent = s2 || ''; };
+  const cleanup = () => { try { sp.disconnect(); masterComp.disconnect(sp); } catch (e) {} sp.onaudioprocess = null; S.mode = prevMode; exporting = false; bg.remove(); stop(); };
+  try {
+    play(); t0 = sched.queue.length ? sched.queue[0].t : ctx.currentTime;
+    const barDur = () => STEPS * stepDur(), dur = totalBars * barDur(), need = dur + o.tail;
+    setP(0, 'Compás 0 de ' + totalBars, 'Renderizando');
+    while (!canceled) {
+      const el = ctx.currentTime - t0; rendered = clamp(Math.floor(el / barDur()), 0, totalBars);
+      setP(el / need, 'Compás ' + rendered + ' de ' + totalBars, el >= dur ? 'Cola final…' : 'Renderizando');
+      if (el >= need) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    pause(); try { sp.disconnect(); masterComp.disconnect(sp); } catch (e) {}
+    if (canceled) { cleanup(); flash('Exportación cancelada'); return; }
+    const csr = ctx.sampleRate; let n0 = 0; for (const c of chunks) n0 += c[0].length;
+    const all = [new Float32Array(n0), new Float32Array(n0)]; let q = 0; for (const c of chunks) { all[0].set(c[0], q); all[1].set(c[1], q); q += c[0].length; }
+    chunks.length = 0;
+    const skip = Math.max(0, Math.round((t0 - firstT) * csr)), len = Math.min(n0 - skip, Math.round(need * csr));
+    let L = all[0].subarray(skip, skip + len), R = all[1].subarray(skip, skip + len), sr = csr;
+    if (o.sr && o.sr !== csr) { L = FloraEnc.resample(L, csr, o.sr); R = FloraEnc.resample(R, csr, o.sr); sr = o.sr; }
+    if (FMT === 'ogg' && sr !== 48000) { L = FloraEnc.resample(L, sr, 48000); R = FloraEnc.resample(R, sr, 48000); sr = 48000; }
+    let pk = 0; for (let i = 0; i < L.length; i++) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
+    setP(0, 'Codificando ' + FMT.toUpperCase() + '…', 'Compás ' + totalBars + ' de ' + totalBars + ' renderizados');
+    const prog = (f) => { bar.style.width = Math.round(f * 100) + '%'; };
+    let bytes;
+    if (FMT === 'wav') bytes = FloraEnc.wav([L, R], sr, o.wavBits);
+    else if (FMT === 'flac') bytes = await FloraEnc.flac([L, R], sr, o.flacBits, prog);
+    else if (FMT === 'mp3') bytes = await FloraEnc.mp3([L, R], sr, o.mp3, prog);
+    else bytes = await FloraEnc.opus([L, R], sr, o.ogg, prog);
+    cleanup();
+    saveExported(bytes, base + '.' + FMT, FMT);
+    if (pk > 1) flash('Aviso: el audio superó 0 dB (se recortó); bajá el volumen del master');
+  } catch (e) { cleanup(); await dialog({ title: 'No se pudo exportar', text: String(e.message || e), ok: 'Entendido', cancel: '' }); }
+}
+function saveExported(bytes, name, fmt) {
+  const MIME = { wav: 'audio/wav', mp3: 'audio/mpeg', ogg: 'audio/ogg', flac: 'audio/flac' }[fmt];
+  const b64 = () => { let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192)); return btoa(bin); };
+  try {
+    if (FS() && fsLoadRoot()) {
+      const dir = FS().createFolder(fsRoot.id, 'Exports') || fsRoot.id;
+      if (FS().writeFile(dir, name, b64())) { flash('Exportado en «Exports/' + name + '» (' + fmtSize(bytes.length) + ')'); if (curPanel === 'files') renderFiles(); return; }
+    }
+    if (window.AndroidBridge && AndroidBridge.saveFile) { AndroidBridge.saveFile(name, b64()); return; }
+  } catch (e) { /* cae al método de descarga */ }
+  const a = h('a', { href: URL.createObjectURL(new Blob([bytes], { type: MIME })), download: name });
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  flash('Exportado: ' + name);
 }
 function saveProject() {
   const json = JSON.stringify({ fep: 1, app: 'Flora Ensamble', saved: new Date().toISOString(), project: JSON.parse(stateJson()) }, null, 1);
@@ -2936,6 +3031,8 @@ $('#btnFile').addEventListener('click', () => {
   const sh = sheet('File', h('div', { class: 'fmenu' },
     h('button', { onclick: () => { openProject(); sh.close(); } },
       h('b', {}, 'Abrir proyecto'), h('small', {}, 'Elegir un archivo .FEP')),
+    h('button', { onclick: () => { sh.close(); exportDialog(); } },
+      h('b', {}, 'Exportar audio'), h('small', {}, 'WAV, MP3, OGG o FLAC')),
     h('button', { onclick: () => { openMidiPicker(); sh.close(); } },
       h('b', {}, 'Importar MIDI'), h('small', {}, 'Un archivo .mid → un canal, pattern y pista por instrumento')),
     h('button', { onclick: () => { saveProject(); sh.close(); } },

@@ -604,3 +604,11 @@ button:disabled{box-shadow:none}
 .amphead .modsw{flex:1;margin:0 8px}
 .tbtn.metro{font-size:20px}.tbtn.metro.on{background:#8a5a10;border-color:var(--ac);color:#ffd27a}
 .rplay.on{background:#1f6f4f;border-color:#2c9c70;color:#fff}.rtools .rplay{color:#7be0a8}
+
+.xbox{gap:10px}.xfmts .sg{width:100%}.xfmts .sg button{flex:1}
+.xrow{display:flex;flex-direction:column;gap:4px}.xrow>span{font-size:11px;color:var(--mu);letter-spacing:.05em;text-transform:uppercase}
+.xrow .sg{width:100%}.xrow .sg button{flex:1;font-size:12px;padding:0 4px}
+.xopts{display:flex;flex-direction:column;gap:8px}.xnote{font-size:12px!important}
+.xbar{height:16px;background:#0b0d10;border:1px solid var(--line);border-radius:8px;overflow:hidden}.xbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#d98a1f,#ffb54a);transition:width .12s}
+.xtxt{font-size:18px;font-weight:700;text-align:center}.xbox small{text-align:center;color:var(--mu)}
+.tbtn.metro{width:34px}
