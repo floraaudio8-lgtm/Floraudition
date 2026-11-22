@@ -613,3 +613,6 @@ button:disabled{box-shadow:none}
 .xtxt{font-size:18px;font-weight:700;text-align:center}.xbox small{text-align:center;color:var(--mu)}
 .tbtn.metro{width:34px}
 .sgrip.miss{color:#ffb54a}
+
+.lfoshapes{display:flex;gap:6px;margin-bottom:8px}.lfosh{flex:1;height:36px;min-height:0;padding:4px;color:#9aa6b2}.lfosh svg{width:100%;height:100%}.lfosh.on{color:#ffb54a;border-color:#ffb54a;background:#3a2c14}
+.lfofoot{display:flex;align-items:center;gap:10px;margin-top:6px}.lfofoot small{color:var(--mu);font-size:11px}.lfofoot .rchip.on{background:#8a5a10;border-color:var(--ac)}

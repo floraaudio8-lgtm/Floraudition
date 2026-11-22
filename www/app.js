@@ -199,6 +199,64 @@ function initAudio() {
   initWorklet();
   rewire(0);
 }
+
+/* ---- LFO por canal: modula tono (cents), pan y volumen; forma, velocidad libre o sincronizada al tempo ---- */
+const LFO_SHAPES = ['sine', 'triangle', 'sawtooth', 'square', 'random'];
+const LFO_DIVS = [['4 compases', 16], ['2 compases', 8], ['1 compás', 4], ['1/2', 2], ['1/4', 1], ['1/8', 0.5], ['1/16', 0.25]];   // en tiempos (negras)
+const lfoCfg = (ch) => ch.params.lfo || (ch.params.lfo = { shape: 'sine', rate: 2, sync: false, div: 4, pitch: 0, pan: 0, vol: 0 });
+const lfoHz = (L) => (L.sync ? 1 / (LFO_DIVS[clamp(Math.round(L.div), 0, 6)][1] * 60 / S.bpm) : L.rate);
+let randLfoBuf = null;
+function lfoBuild(ch, n) {
+  const L = {}; n.lfo = L;
+  L.pitchG = ctx.createGain(); L.volG = ctx.createGain(); L.panG = ctx.createGain();
+  L.volG.connect(n.gain.gain); L.panG.connect(n.pan.pan); L.shape = null; L.src = null;
+  L.live = { retune: () => lfoApply(ch) }; fxLive.add(L.live);
+}
+function lfoApply(ch) {
+  const n = CH[ch.id]; if (!ctx || !n || !n.lfo) return;
+  const c = lfoCfg(ch), L = n.lfo, t = ctx.currentTime, on = c.pitch > 0 || c.pan > 0 || c.vol > 0;
+  if (!on) { if (L.src) { try { L.src.stop(); } catch (e) {} try { L.src.disconnect(); } catch (e) {} L.src = null; L.shape = null; } }
+  else if (L.shape !== c.shape || !L.src) {
+    if (L.src) { try { L.src.stop(); } catch (e) {} try { L.src.disconnect(); } catch (e) {} }
+    let src;
+    if (c.shape === 'random') {                                       // sample & hold: 16 valores al azar, uno por ciclo de reloj
+      if (!randLfoBuf || randLfoBuf.sampleRate !== ctx.sampleRate) {
+        randLfoBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = randLfoBuf.getChannelData(0);
+        for (let k = 0; k < 16; k++) { const v = Math.random() * 2 - 1; d.fill(v, Math.floor(k * d.length / 16), Math.floor((k + 1) * d.length / 16)); }
+      }
+      src = ctx.createBufferSource(); src.buffer = randLfoBuf; src.loop = true;
+    } else { src = ctx.createOscillator(); src.type = c.shape; }
+    src.connect(L.pitchG); src.connect(L.volG); src.connect(L.panG); src.start(); L.src = src; L.shape = c.shape;
+  }
+  if (L.src) { const hz = lfoHz(c); if (c.shape === 'random') L.src.playbackRate.setTargetAtTime(hz / 16, t, 0.02); else L.src.frequency.setTargetAtTime(hz, t, 0.02); }
+  L.pitchG.gain.setTargetAtTime(c.pitch * 100, t, 0.02);
+  L.volG.gain.setTargetAtTime(c.vol * (ch.mute ? 0 : ch.params.vol), t, 0.02);
+  L.panG.gain.setTargetAtTime(c.pan, t, 0.02);
+}
+function lfoVoice(ch, src) {                                        // engancha el LFO de tono al detune de una voz
+  const n = CH[ch.id], c = ch.params.lfo; if (!n || !n.lfo || !c || !(c.pitch > 0) || !src.detune) return;
+  try { n.lfo.pitchG.connect(src.detune); src.addEventListener('ended', () => { try { n.lfo.pitchG.disconnect(src.detune); } catch (e) {} }); } catch (e) {}
+}
+function lfoBox(ch) {
+  const c = lfoCfg(ch), ap = () => { lfoApply(ch); save(); };
+  const shp = { sine: '<path d="M2 12c3-10 7-10 10 0s7 10 10 0"/>', triangle: '<path d="M2 18L8 6l8 12 6-12"/>', sawtooth: '<path d="M2 18L12 6v12L22 6"/>',
+    square: '<path d="M3 18V6h7v12h7V6h4"/>', random: '<path d="M2 14h4V6h4v10h4V9h4v8h4"/>' };
+  const row = h('div', { class: 'lfoshapes' });
+  LFO_SHAPES.forEach(k => { const b = h('button', { class: 'lfosh' + (c.shape === k ? ' on' : ''), 'aria-label': k, onclick: () => { c.shape = k; $$('.lfosh', row).forEach(x => x.classList.toggle('on', x === b)); ap(); } });
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' + shp[k] + '</svg>'; row.append(b); });
+  const rateK = h('div'), draw = () => { rateK.innerHTML = '';
+    rateK.append(c.sync
+      ? knob('Div', { min: 0, max: 6, step: 1, value: c.div, def: 4, fmt: v => LFO_DIVS[clamp(Math.round(v), 0, 6)][0], onChange: v => { c.div = v; ap(); } })
+      : knob('Rate', { min: 0.05, max: 20, value: c.rate, def: 2, curve: 3, fmt: v => v.toFixed(2) + ' Hz', onChange: v => { c.rate = v; ap(); } })); };
+  draw();
+  const sync = h('button', { class: 'rchip' + (c.sync ? ' on' : ''), onclick: () => { c.sync = !c.sync; sync.classList.toggle('on', c.sync); draw(); ap(); } }, 'Sync tempo');
+  return h('div', { class: 'box lfobox' }, h('h4', {}, 'LFO'), row,
+    h('div', { class: 'krow' }, rateK,
+      knob('Pitch', { min: 0, max: 12, value: c.pitch, def: 0, fmt: v => v.toFixed(2) + ' st', onChange: v => { c.pitch = v; ap(); } }),
+      knob('Pan', { min: 0, max: 1, value: c.pan, def: 0, fmt: pct, onChange: v => { c.pan = v; ap(); } }),
+      knob('Volumen', { min: 0, max: 1, value: c.vol, def: 0, fmt: pct, onChange: v => { c.vol = v; ap(); } })),
+    h('div', { class: 'lfofoot' }, sync, h('small', {}, 'Pitch en semitonos (±). Violín: solo pan y volumen.')));
+}
 function chNodes(ch) {
   let n = CH[ch.id];
   if (n) return n;
@@ -210,7 +268,7 @@ function chNodes(ch) {
   n.in.connect(n.filter); n.filter.connect(n.gain); n.gain.connect(n.pan); n.pan.connect(destFor(ch));
   n.gain.connect(n.send); n.send.connect(revIn);
   n.gain.connect(n.chor); n.chor.connect(chorIn);
-  CH[ch.id] = n;
+  CH[ch.id] = n; lfoBuild(ch, n);
   applyChannel(ch);
   return n;
 }
@@ -224,6 +282,7 @@ function applyChannel(ch) {
   n.pan.pan.setTargetAtTime(p.pan, t, 0.01);
   n.send.gain.setTargetAtTime(p.rev || 0, t, 0.01);
   n.chor.gain.setTargetAtTime(p.chor || 0, t, 0.01);
+  lfoApply(ch);
   const sf = ch.type === 'sf2';
   n.filter.frequency.setTargetAtTime(sf ? 20 * Math.pow(1000, p.cut) : 20000, t, 0.01);
   n.filter.Q.setTargetAtTime(sf ? 0.0001 + p.res * 14 : 0.0001, t, 0.01);
@@ -290,7 +349,7 @@ function play3x(ch, note, t, dur, vel) {
     } else mk(o, cfg);
     list.push(o);
   }
-  trackVoice(o0);
+  trackVoice(o0); list.forEach(o => lfoVoice(ch, o));
   o0.addEventListener('ended', () => env.disconnect());
   for (const o of list) { if (o.loop) o.start(t, Math.random() * 1.5); else o.start(t); o.stop(stopAt); }
   let cur = note;
@@ -336,7 +395,7 @@ function playSf2(ch, note, t, dur, vel) {
     if (note < z.kr[0] || note > z.kr[1] || v < z.vr[0] || v > z.vr[1]) continue;
     const smp = sf.samples[z.smpIdx];
     const buf = sampleBuf(sf, z.smpIdx);
-    const src = ctx.createBufferSource(); src.buffer = buf;
+    const src = ctx.createBufferSource(); src.buffer = buf; lfoVoice(ch, src);
     const cents = (note - z.root) * z.scale + z.cents + p.pitch * 100;
     src.playbackRate.value = Math.pow(2, cents / 1200) * (smp.rate / buf.sampleRate);
     if (z.mode === 1 || z.mode === 3) {
@@ -1094,6 +1153,7 @@ function buildSf2(ch) {
 }
 function openPlugin(ch) {
   const root = withK('ch' + ch.id, ch.name, () => (ch.type === 'osc3' ? build3x(ch) : ch.type === 'violin' ? buildViolin(ch) : buildSf2(ch)));
+  withK('lfo' + ch.id, ch.name + ' · LFO', () => root.append(lfoBox(ch)));
   $$('.box', root).forEach(b => { if ($('.krow', b)) b.classList.add('opt'); });
   const apply = () => root.classList.toggle('nopts', S.ui.plug === false);
   apply();
@@ -2833,7 +2893,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__daw = { runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__daw = { applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {
