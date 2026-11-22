@@ -599,3 +599,6 @@ button:disabled{box-shadow:none}
 .ppad{flex:0 0 96px;height:52px;border:2px solid #14171a;border-radius:6px;background:linear-gradient(#41484f,#1c2024);color:#fff;font-weight:800;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .ppad small{font-size:8px;font-weight:400;opacity:.7}.ppad.on{box-shadow:0 0 0 2px #9be25f,0 0 8px #8fe65f}.ppad.del{background:linear-gradient(#7a2a24,#3d1210)}
 .pfoot{background:none!important}
+.modsw{display:flex;align-items:center;gap:8px;margin:0 0 6px}.modsw small{font-size:9px;letter-spacing:.15em;color:#aab}
+.ampmod{flex:1;min-width:0;background:#1d1f21;color:#f1f1f1;border:1px solid #6b7076;border-radius:4px;padding:5px 6px;font:italic 600 13px Georgia,serif}
+.amphead .modsw{flex:1;margin:0 8px}

@@ -2327,6 +2327,22 @@ const FXTYPES = {
     }
   }
 };
+const PEDAL = FXTYPES.pedal; delete FXTYPES.pedal;
+const VALVE_MODS = ["Fender '65 Deluxe Reverb", 'Pedalera multiefecto'];
+FXTYPES.valve.params.push(['module', 'Módulo', 0, 1, 0, (v) => VALVE_MODS[v], 1, 1]);
+for (const q of PEDAL.params) FXTYPES.valve.params.push(['p_' + q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7]]);
+const _ampMake = FXTYPES.valve.make;
+FXTYPES.valve.make = function (P) {                      // Flora Valve = módulo amp (Deluxe Reverb) o módulo pedalera, elegible dentro del plugin
+  for (const q of FXTYPES.valve.params) if (P[q[0]] === undefined) P[q[0]] = q[4];
+  const PV = new Proxy(P, { get: (t, k) => t['p_' + k], set: (t, k, v) => { t['p_' + k] = v; return true; } });
+  const i = ctx.createGain(), o = ctx.createGain(), amp = _ampMake(P), ped = PEDAL.make(PV);
+  const route = () => { try { i.disconnect(); } catch (e) {} const m = Math.round(P.module) ? ped : amp; i.connect(m.in); };
+  amp.out.connect(o); ped.out.connect(o); route();
+  const inst = { in: i, out: o,
+    set(id, v) { P[id] = v; if (id === 'module') route(); else if (id.startsWith('p_')) ped.set(id.slice(2), v); else amp.set(id, v); },
+    dispose() { amp.dispose(); ped.dispose(); [i, o].forEach(n => { try { n.disconnect(); } catch (e) {} }); } };
+  return inst;
+};
 const mixCfg = (i) => (i === 0 ? S.mixer.master : S.mixer.ins[i - 1]);
 function mixNodes(i) {
   if (MIXN[i]) return MIXN[i];
@@ -2344,6 +2360,7 @@ function rewire(i) {                                      // arma la cadena de e
   if (!ctx) return;
   const n = i === 0 ? (MIXN[0] || (MIXN[0] = { fx: [], in: master })) : mixNodes(i), cfg = mixCfg(i), dst = i === 0 ? masterComp : n.fader;
   try { n.in.disconnect(); } catch (e) {}
+  cfg.fx.forEach((s) => { if (s && s.type === 'pedal') { const np = Object.fromEntries(FXTYPES.valve.params.map(q => [q[0], q[4]])); for (const key in s.p) np['p_' + key] = s.p[key]; np.module = 1; s.type = 'valve'; s.p = np; } });
   cfg.fx.forEach((s, k) => {
     const cur = n.fx[k];
     if (cur && (!s || cur.type !== s.type)) { cur.inst.dispose(); n.fx[k] = null; }
@@ -2427,14 +2444,14 @@ function renderMixFx() {
 let curFxSheet = null;
 function pedalUI(i, k, s) {
   const cfg = mixCfg(i), P = s.p, wrap = h('div', { class: 'pedal' });
-  const live = (id, v) => { P[id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(id, v); save(); };
-  const kn = (id, label) => { const q = FXTYPES.pedal.params.find(x => x[0] === id);
-    return knob(label || q[1], { min: q[2], max: q[3], value: P[id], def: q[4], fmt: q[5], curve: q[6], step: q[7], onChange: v => live(id, v) }); };
+  const live = (id, v) => { P['p_' + id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set('p_' + id, v); save(); };
+  const kn = (id, label) => { const q = PEDAL.params.find(x => x[0] === id);
+    return knob(label || q[1], { min: q[2], max: q[3], value: P['p_' + id], def: q[4], fmt: q[5], curve: q[6], step: q[7], onChange: v => live(id, v) }); };
   const module = (title, id, names, extra) => {
     const sel = h('select', { class: 'pdisp', 'aria-label': title }, names.map((n, j) => h('option', { value: j }, n)));
-    const paint = () => { sel.value = String(Math.round(P[id])); };
+    const paint = () => { sel.value = String(Math.round(P['p_' + id])); };
     sel.onchange = () => { live(id, +sel.value); };
-    const step = (d) => { live(id, (Math.round(P[id]) + d + names.length) % names.length); paint(); };
+    const step = (d) => { live(id, (Math.round(P['p_' + id]) + d + names.length) % names.length); paint(); };
     paint();
     return h('div', { class: 'pmod' }, h('div', { class: 'ptit' }, h('i'), title),
       h('div', { class: 'pdial' }, sel),
@@ -2458,19 +2475,30 @@ function pedalUI(i, k, s) {
 function fxKnobs(i, k) {
   const cfg = mixCfg(i), s = cfg.fx[k]; if (!s) return h('div');
   const def = FXTYPES[s.type], row = h('div', { class: 'krow' });
-  if (def.skin === 'pedal') return withK('fx:' + i + ':' + k + ':' + s.type, (i === 0 ? 'Master' : cfg.name) + ' · ' + def.label, () => pedalUI(i, k, s));
+  if (Math.round(s.p.module || 0) === 1) return withK('fx:' + i + ':' + k + ':' + s.type + ':ped', (i === 0 ? 'Master' : cfg.name) + ' · Flora Valve (pedalera)', () => pedalUI(i, k, s));
   withK('fx:' + i + ':' + k + ':' + s.type, (i === 0 ? 'Master' : cfg.name) + ' · ' + def.label, () => {
-    for (const [id, label, min, max, d, fmt, curve, step] of def.params)
+    for (const [id, label, min, max, d, fmt, curve, step] of def.params) if (id !== 'module' && !id.startsWith('p_'))
       row.append(knob(label, { min, max, value: s.p[id], def: d, fmt, curve, step, onChange: v => { s.p[id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(id, v); save(); } }));
   });
   return row;
 }
 function openFx(i, k) {
   const cfg = mixCfg(i), s = cfg.fx[k]; if (!s) return;
-  const def = FXTYPES[s.type], row = fxKnobs(i, k);
-  const body = def.skin === 'amp'
-    ? h('div', { class: 'ampface' }, h('div', { class: 'amphead' }, h('small', {}, 'VALVE AMP'), h('i', {}, def.subtitle), h('span', { class: 'amplamp' })), h('div', { class: 'amppanel' }, row), h('div', { class: 'ampgrille' }, h('div', { class: 'amplogo' }, 'Flora')))
-    : def.skin === 'pedal' ? row : h('div', { class: 'box' }, row);
+  const def = FXTYPES[s.type];
+  const body = h('div', { class: 'fxbody' });
+  const render = () => {
+    body.innerHTML = '';
+    const ped = def.skin === 'amp' && Math.round(s.p.module || 0) === 1, row = fxKnobs(i, k);
+    if (def.skin !== 'amp') { body.append(h('div', { class: 'box' }, row)); return; }
+    const sel = h('select', { class: 'ampmod', 'aria-label': 'Módulo' }, VALVE_MODS.map((n, j) => h('option', { value: j }, n)));
+    sel.value = String(Math.round(s.p.module || 0));
+    sel.onchange = () => { s.p.module = +sel.value; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set('module', s.p.module); save(); render(); };
+    const sw = h('div', { class: 'modsw' }, h('small', {}, 'MÓDULO'), sel);
+    if (ped) body.append(sw, row);
+    else body.append(h('div', { class: 'ampface' }, h('div', { class: 'amphead' }, h('small', {}, 'FLORA VALVE'), sw, h('span', { class: 'amplamp' })),
+      h('div', { class: 'amppanel' }, row), h('div', { class: 'ampgrille' }, h('div', { class: 'amplogo' }, 'Flora'))));
+  };
+  render();
   curFxSheet = sheet(def.label + ' · ' + (i === 0 ? 'Master' : cfg.name), body);
 }
 

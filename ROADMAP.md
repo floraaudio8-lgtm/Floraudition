@@ -79,3 +79,4 @@ Pendiente, en este orden sugerido:
 - SF2 Player: nueva interfaz estilo Fruity Soundfont Player (cabecera, patch/bank/name, Reverb/Chorus, faders ADSR, Misc). Pendiente: LFO (DEL/AMT/SPD), HQ rendering, send-to.
 - Flora Valve: aspecto Deluxe Reverb (tolex negro, panel de perillas, tela plateada).
 - Flora Pedal: multiefecto estilo pedalera (amp 6 tipos, modulación 6, ambiente 5), módulos intercambiables desde el display, bypass y borrar. Pendiente: presets/bancos (display 01), pedal de wah/volumen, más módulos.
+- Flora Pedal ahora es un módulo DENTRO de Flora Valve (selector de módulo en el nombre del plugin: Deluxe Reverb / Pedalera). Se migran slots 'pedal' antiguos.
