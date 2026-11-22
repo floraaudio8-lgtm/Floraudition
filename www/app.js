@@ -85,7 +85,8 @@ const HUES = [200, 28, 135, 330, 52, 268, 8, 172];   // color de cada canal
 const PLUGINS = {
   sf2: { label: 'SF2 Player', cls: 'sf2', desc: 'Instrumentos desde archivos .sf2 (SoundFont)' },
   osc3: { label: '3x Osc', cls: 'osc3', desc: 'Sintetizador de 3 osciladores con FM y envolvente' },
-  violin: { label: 'Flora Violin', cls: 'violin', desc: 'Violín por modelado físico: arco, vibrato, legato y bend' }
+  violin: { label: 'Flora Violin', cls: 'violin', desc: 'Violín por modelado físico: arco, vibrato, legato y bend' },
+  b808: { label: '808 Maker', cls: 'b808', desc: 'Bajo 808 generativo: forma de onda seno→cuadrada, ADSR y pitch bouncy' }
 };
 if (S.channels.some(c => !PLUGINS[c.type])) {                 // proyectos con plugins que ya no existen
   const gone = new Set(S.channels.filter(c => !PLUGINS[c.type]).map(c => c.id));
@@ -94,6 +95,7 @@ if (S.channels.some(c => !PLUGINS[c.type])) {                 // proyectos con p
 }
 const WAVES = ['sine', 'triangle', 'sawtooth', 'square', 'rsaw', 'noise'];
 function defParams(type) {
+  if (type === 'b808') return { vol: 0.8, pan: 0, rev: 0, chor: 0, wave: 0.1, a: 3, d: 700, s: 0.55, r: 280, bounce: 7, btime: 70 };
   if (type === 'violin') return violinParams();
   if (type === 'osc3') return {
     vol: 0.8, pan: 0, rev: 0, chor: 0, env: 2, a: 5, d: 250, s: 600, r: 250,
@@ -106,7 +108,7 @@ function defParams(type) {
 }
 function addChannel(type) {
   const n = S.channels.filter(c => c.type === type).length + 1;
-  const ch = { id: S.nextCh++, type, name: PLUGINS[type].label + ' ' + n, mute: false, defPitch: 60, hue: HUES[S.channels.length % HUES.length], params: defParams(type) };
+  const ch = { id: S.nextCh++, type, name: PLUGINS[type].label + ' ' + n, mute: false, defPitch: type === 'b808' ? 36 : 60, hue: HUES[S.channels.length % HUES.length], params: defParams(type) };
   S.channels.push(ch); save(); renderRack();
   if (type === 'sf2') useDefaultSf(ch).catch(() => {});
   return ch;
@@ -445,6 +447,7 @@ function trigger(ch, note, t, dur, vel = 0.8) {
   chNodes(ch);
   if (ch.onNote) ch.onNote(note, t, dur);
   if (ch.type === 'violin') return playViolin(ch, note, t, dur, vel);
+  if (ch.type === 'b808') return play808(ch, note, t, dur, vel);
   return (ch.type === 'osc3' ? play3x(ch, note, t, dur, vel) : playSf2(ch, note, t, dur, vel)) || null;
 }
 function preview(ch, note) { initAudio(); trigger(ch, note, ctx.currentTime + 0.005, 0.4, 0.8); }
@@ -879,7 +882,7 @@ function warmParam(pid) {                                // arma (sin mostrar) l
   if (warmed.has(pid)) return; warmed.add(pid);
   try {
     const m = pid.match(/^ch(\d+):/), f = pid.match(/^fx:(\d+):(\d+):/);
-    if (m) { const ch = S.channels.find(c => c.id === +m[1]); if (ch) withK('ch' + ch.id, ch.name, () => (ch.type === 'osc3' ? build3x(ch) : ch.type === 'violin' ? buildViolin(ch) : buildSf2(ch))); }
+    if (m) { const ch = S.channels.find(c => c.id === +m[1]); if (ch) withK('ch' + ch.id, ch.name, () => buildPlug(ch)); }
     else if (f) fxKnobs(+f[1], +f[2]);
   } catch (e) { /* si no se puede, ese parámetro simplemente no se automatiza */ }
 }
@@ -1163,7 +1166,7 @@ function buildSf2(ch) {
   return root;
 }
 function openPlugin(ch) {
-  const root = withK('ch' + ch.id, ch.name, () => (ch.type === 'osc3' ? build3x(ch) : ch.type === 'violin' ? buildViolin(ch) : buildSf2(ch)));
+  const root = withK('ch' + ch.id, ch.name, () => buildPlug(ch));
   withK('lfo' + ch.id, ch.name + ' · LFO', () => root.append(lfoBox(ch)));
   $$('.box', root).forEach(b => { if ($('.krow', b)) b.classList.add('opt'); });
   const apply = () => root.classList.toggle('nopts', S.ui.plug === false);
@@ -1464,6 +1467,87 @@ function buildViolin(ch) {
   root.append(keyboard(ch));
   return root;
 }
+
+/* =============== 808 Maker: bajo generativo (onda seno→cuadrada, ADSR y pitch «bouncy») =============== */
+const B8_N = 40;
+const b808Harm = (m) => {                                          // espectro interpolado entre seno (m=0) y cuadrada (m=1), con factor sigma contra el rizado
+  const out = new Float32Array(B8_N + 1);
+  for (let n = 1; n <= B8_N; n++) { const sq = n % 2 ? 4 / Math.PI / n : 0, v = (1 - m) * (n === 1 ? 1 : 0) + m * sq, sg = n === 1 ? 1 : Math.sin(Math.PI * n / (B8_N + 1)) / (Math.PI * n / (B8_N + 1)); out[n] = v * sg; }
+  return out;
+};
+const B8C = {};
+function b808Wave(m) {
+  const k = Math.round(clamp(m, 0, 1) * 100); if (B8C[k]) return B8C[k];
+  const im = b808Harm(k / 100); return (B8C[k] = ctx.createPeriodicWave(new Float32Array(B8_N + 1), im));
+}
+function play808(ch, note, t, dur, vel) {
+  const p = ch.params, out = chNodes(ch).in, f0 = 440 * Math.pow(2, (note - 69) / 12);
+  const o = ctx.createOscillator(), env = ctx.createGain(), g = env.gain;
+  o.setPeriodicWave(b808Wave(p.wave));
+  const A = Math.max(0.002, p.a / 1000), D = Math.max(0.005, p.d / 1000), R = Math.max(0.01, p.r / 1000), S8 = clamp(p.s, 0, 1), tOn = t + A, tEnd = Math.max(t + dur, tOn + 0.002);
+  g.setValueAtTime(0, t); g.linearRampToValueAtTime(vel, tOn); g.setTargetAtTime(vel * S8, tOn, D / 3);
+  g.setTargetAtTime(0, tEnd, R / 3 + 0.001);
+  const bounce = clamp(p.bounce || 0, 0, 12), bt = Math.max(0.005, (p.btime || 70) / 1000);      // pitch envelope: de +bounce semitonos a 0
+  o.frequency.setValueAtTime(f0 * Math.pow(2, bounce / 12), t);
+  if (bounce > 0) o.frequency.exponentialRampToValueAtTime(f0, t + bt);
+  o.connect(env); env.connect(out);
+  trackVoice(o); lfoVoice(ch, o);
+  o.addEventListener('ended', () => env.disconnect());
+  o.start(t); o.stop(tEnd + R * 2 + 0.1);
+  let cur = note;
+  return { glide(n2, tg, gd) { o.frequency.cancelScheduledValues(tg); o.frequency.setValueAtTime(440 * Math.pow(2, (cur - 69) / 12), tg); o.frequency.exponentialRampToValueAtTime(440 * Math.pow(2, (n2 - 69) / 12), tg + gd); cur = n2; } };
+}
+function build808(ch) {
+  const p = ch.params, root = h('div', { class: 'plug' });
+  const cv = h('canvas', { class: 'b8cv' }), hint = h('small', { class: 'shint' }, 'Izquierda: forma de onda. Derecha: envolvente de volumen (ADSR, naranja) y curva de pitch bouncy (verde).');
+  root.append(h('div', { class: 'box b8box' }, h('h4', {}, '808 MAKER'), cv, hint));
+  let play = null, raf = 0;                                       // animación de la nota que suena
+  ch.onNote = (note, t, dur) => { const wait = Math.max(0, (t - (ctx ? ctx.currentTime : 0)) * 1000); setTimeout(() => { play = { t0: performance.now(), dur: Math.max(0.15, dur) }; draw(); }, wait); };
+  const draw = () => {
+    if (!cv.isConnected) { play = null; return; }
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, W = Math.max(200, r.width || 320), H = 170;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#12161a'; c.fillRect(0, 0, W, H);
+    const wW = Math.min(150, W * 0.38), ex = wW + 14, eW = W - ex - 8, top = 12, bot = H - 14;
+    // onda (un ciclo)
+    const hs = b808Harm(p.wave), N = 120, ys = new Float32Array(N + 1); let mx = 0.0001;
+    for (let q = 0; q <= N; q++) { let v = 0; for (let n = 1; n <= B8_N; n++) if (hs[n]) v += hs[n] * Math.sin(2 * Math.PI * n * q / N); ys[q] = v; mx = Math.max(mx, Math.abs(v)); }
+    c.strokeStyle = '#242c34'; c.lineWidth = 1; c.strokeRect(4.5, top - 4.5, wW + 1, bot - top + 9); c.beginPath(); c.moveTo(4, (top + bot) / 2); c.lineTo(wW + 6, (top + bot) / 2); c.stroke();
+    c.strokeStyle = '#6fb1ff'; c.lineWidth = 2.4; c.beginPath(); ys.forEach((v, q) => { const x = 6 + q / N * (wW - 2), y = (top + bot) / 2 - v / mx * (bot - top) / 2 * 0.92; q ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke();
+    c.fillStyle = '#8a96a2'; c.font = '10px sans-serif'; c.fillText(p.wave < 0.02 ? 'Seno' : p.wave > 0.98 ? 'Cuadrada' : 'Seno→Cuad ' + Math.round(p.wave * 100) + '%', 8, H - 2);
+    // envolvente (naranja) + pitch (verde) sobre un eje de tiempo común
+    const hold = Math.max(0.25, (p.a + p.d) / 1000 * 0.6), total = (p.a + p.d) / 1000 + hold + p.r / 1000, X = (tt) => ex + tt / total * eW, Y = (v) => bot - v * (bot - top);
+    const A = p.a / 1000, D = p.d / 1000, tr = (p.a + p.d) / 1000 + hold;
+    const gainAt = (tt) => tt < A ? tt / Math.max(A, 1e-3) : tt < tr ? p.s + (1 - p.s) * Math.exp(-(tt - A) / (D / 3)) : (p.s + (1 - p.s) * Math.exp(-(tr - A) / (D / 3))) * Math.exp(-(tt - tr) / (p.r / 3000));
+    c.strokeStyle = '#242c34'; c.beginPath(); c.moveTo(ex, bot); c.lineTo(ex + eW, bot); c.moveTo(X(tr), top); c.lineTo(X(tr), bot); c.stroke();
+    c.beginPath(); for (let q = 0; q <= 200; q++) { const tt = q / 200 * total, x = X(tt), y = Y(gainAt(tt)); q ? c.lineTo(x, y) : c.moveTo(x, y); }
+    c.strokeStyle = '#ffb347'; c.lineWidth = 2.4; c.stroke(); c.lineTo(ex + eW, bot); c.lineTo(ex, bot); c.closePath(); c.fillStyle = 'rgba(255,179,71,.13)'; c.fill();
+    const pitchAt = (tt) => (p.bounce || 0) * Math.max(0, 1 - tt / Math.max(0.005, (p.btime || 70) / 1000));       // la rampa exponencial de frecuencia es lineal en semitonos
+    c.beginPath(); for (let q = 0; q <= 200; q++) { const tt = q / 200 * total, x = X(tt), y = bot - clamp(pitchAt(tt) / 12, 0, 1) * (bot - top); q ? c.lineTo(x, y) : c.moveTo(x, y); }
+    c.strokeStyle = '#6fe08a'; c.lineWidth = 2; c.setLineDash([5, 3]); c.stroke(); c.setLineDash([]);
+    c.fillStyle = '#ffd9a0'; c.fillText('ADSR', ex + 2, top + 8); c.fillStyle = '#6fe08a'; c.fillText('Pitch +' + (p.bounce || 0).toFixed(1).replace(/\.0$/, '') + ' st', ex + 44, top + 8);
+    if (play) {                                                     // cabezal y pelota que rebota
+      const tt = (performance.now() - play.t0) / 1000;
+      if (tt > total + 0.1) play = null;
+      else { const x = X(Math.min(tt, total)); c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x, top); c.lineTo(x, bot); c.stroke();
+        c.fillStyle = '#6fe08a'; c.beginPath(); c.arc(x, bot - clamp(pitchAt(tt) / 12, 0, 1) * (bot - top), 5, 0, 7); c.fill();
+        c.fillStyle = '#ffb347'; c.beginPath(); c.arc(x, Y(gainAt(tt)), 4, 0, 7); c.fill(); }
+    }
+    cancelAnimationFrame(raf); if (play) raf = requestAnimationFrame(draw);
+  };
+  const K = (label, key, min, max, def, fmt, curve = 1, step = 0) => knob(label, { min, max, value: p[key], def, fmt, curve, step, onChange: v => { p[key] = v; save(); draw(); } });
+  const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(2) + ' s' : Math.round(v) + ' ms');
+  root.append(h('div', { class: 'box opt' }, h('h4', {}, 'FORMA DE ONDA'), h('div', { class: 'krow' }, K('Wave', 'wave', 0, 1, 0.1, (v) => v < 0.02 ? 'Seno' : v > 0.98 ? 'Cuadrada' : Math.round(v * 100) + '% cuad.'))));
+  root.append(h('div', { class: 'box opt' }, h('h4', {}, 'ENVOLVENTE'), h('div', { class: 'krow' },
+    K('Attack', 'a', 1, 500, 3, ms, 2.5), K('Decay', 'd', 20, 3000, 700, ms, 2.2), K('Sustain', 's', 0, 1, 0.55, pct), K('Release', 'r', 10, 3000, 280, ms, 2.2))));
+  root.append(h('div', { class: 'box opt' }, h('h4', {}, 'BOUNCY (PITCH)'), h('div', { class: 'krow' },
+    K('Bouncy', 'bounce', 0, 12, 7, (v) => (v < 0.05 ? '0 st' : '+' + v.toFixed(1).replace(/\.0$/, '') + ' st'), 1, 0.1), K('Tiempo', 'btime', 5, 500, 70, ms, 2.2))));
+  root.append(h('div', { class: 'box opt' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
+  root.append(keyboard(ch));
+  setTimeout(draw, 0); new ResizeObserver(() => draw()).observe(cv);
+  return root;
+}
+function buildPlug(ch) { return ch.type === 'osc3' ? build3x(ch) : ch.type === 'violin' ? buildViolin(ch) : ch.type === 'b808' ? build808(ch) : buildSf2(ch); }
 
 /* =============== piano roll =============== */
 const ICON_PENCIL = '<svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
@@ -1989,7 +2073,7 @@ function renderRack() {
 $('#rackAdd').onclick = () => {
   const mk = (type) => h('button', { class: 'pitem', onclick: () => { s.close(); openPlugin(addChannel(type)); } },
     h('b', {}, PLUGINS[type].label), h('small', {}, PLUGINS[type].desc));
-  const s = sheet('Agregar plugin', h('div', { class: 'plist' }, mk('sf2'), mk('osc3'), mk('violin')));
+  const s = sheet('Agregar plugin', h('div', { class: 'plist' }, mk('sf2'), mk('osc3'), mk('violin'), mk('b808')));
 };
 
 /* =============== Mixer y Archivos (solo visual) =============== */

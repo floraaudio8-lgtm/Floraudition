@@ -100,3 +100,4 @@ Pendiente, en este orden sugerido:
 - Automatizaciones: hasta 2 por parámetro (segunda pulsación larga crea «(2)»; tercera avisa del máximo).
 - Editor de automatización: botones Snap X (1/4 de compás) y Snap Y (1/16 del rango), se recuerdan.
 - Flora Compresor y Flora Limiter (visuales: curva de transferencia con punto en vivo, historial de reducción, medidores E/S/GR; arrastrar = threshold/techo). Compensan el makeup automático del compresor nativo.
+- 808 Maker (plugin generativo visual): wave seno→cuadrada, ADSR, Bouncy (pitch de +12 st a 0) y su tiempo; animación en vivo.
