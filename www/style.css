@@ -646,3 +646,5 @@ button:disabled{box-shadow:none}
 .eqinfo{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-height:34px;color:#cfd5db;font-size:13px}
 .eqinfo small{color:#8a96a2;font-size:11px;line-height:1.35}
 .eqinfo .ampmod{flex:0 0 auto;font-style:normal;font-size:12px}
+.dynbox{display:flex;flex-direction:column;gap:8px}
+.dyncv{width:100%;height:230px;border:2px solid #14181c;border-radius:8px;display:block;touch-action:none;user-select:none}

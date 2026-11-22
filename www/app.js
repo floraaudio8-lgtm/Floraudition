@@ -1035,10 +1035,10 @@ function build3x(ch) {
   root.append(panel);
   root.append(h('div', { class: 'box' }, h('h4', {}, 'ENVOLVENTE'),
     h('div', { class: 'krow' },
-      knob('Attack', { min: 0, max: 1000, step: 1, curve: 2, value: p.a, def: 5, fmt: fmtMs, onChange: v => { p.a = v; save(); } }),
-      knob('Decay', { min: 0, max: 1000, step: 1, curve: 2, value: p.d, def: 250, fmt: fmtMs, onChange: v => { p.d = v; save(); } }),
+      knob('Attack', { min: 0, max: 1000, step: 1, curve: 2, value: p.a, def: 5, fmt: fmtMs2, onChange: v => { p.a = v; save(); } }),
+      knob('Decay', { min: 0, max: 1000, step: 1, curve: 2, value: p.d, def: 250, fmt: fmtMs2, onChange: v => { p.d = v; save(); } }),
       knob('Sustain', { min: 0, max: 1000, step: 1, value: p.s, def: 600, fmt: v => String(Math.round(v)), onChange: v => { p.s = v; save(); } }),
-      knob('Release', { min: 0, max: 1000, step: 1, curve: 2, value: p.r, def: 250, fmt: fmtMs, onChange: v => { p.r = v; save(); } }))));
+      knob('Release', { min: 0, max: 1000, step: 1, curve: 2, value: p.r, def: 250, fmt: fmtMs2, onChange: v => { p.r = v; save(); } }))));
   root.append(h('div', { class: 'box' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
   root.append(keyboard(ch));
   return root;
@@ -1119,7 +1119,7 @@ function buildSf2(ch) {
   const paintEnv = () => {
     faders.innerHTML = '';
     const man = p.envMan, k = man ? ['ma', 'md', 'ms', 'mr'] : ['a', 'd', 's', 'r'], dflt = man ? [5, 250, 800, 250] : [0, 0, 0, 0];
-    const ms = (v) => man ? fmtMs(v) : fmtSf(v);
+    const ms = (v) => man ? fmtMs2(v) : fmtSf(v);
     [['A', 0, 2, ms], ['D', 1, 2, ms], ['S', 2, 1, man ? (v) => Math.round(v / 10) + '%' : (v) => v < 1 ? 'SF2' : '-' + (v / 10).toFixed(1) + ' dB'], ['R', 3, 2, ms]].forEach(([lab, j, curve, fmt]) =>
       faders.append(fader(lab, { value: p[k[j]], def: dflt[j], curve, fmt, onChange: v => { p[k[j]] = v; save(); } })));
   };
@@ -2637,6 +2637,122 @@ function eqUI(i, k, s) {
   new ResizeObserver(() => draw()).observe(cv); setTimeout(draw, 0);
   return wrap;
 }
+/* =============== Flora Compresor y Flora Limiter (visuales) =============== */
+const fmtDbv = (v) => (v > 0 ? '+' : '') + v.toFixed(1) + ' dB', fmtMs2 = (v) => (v >= 100 ? Math.round(v) : v.toFixed(1)) + ' ms';
+const dB2 = (x) => 20 * Math.log10(Math.max(x, 1e-5));
+const dynCurve = (x, T, R, K) => {                                   // curva de transferencia estática (dB) con rodilla suave
+  if (2 * (x - T) < -K) return x; if (2 * Math.abs(x - T) <= K) return x + (1 / R - 1) * Math.pow(x - T + K / 2, 2) / (2 * K); return T + (x - T) / R; };
+const dynAuto = (T, R, K) => 0.6 * dynCurve(0, T, R, K);               // el compresor nativo suma un makeup automático (-0.6 × la salida a 0 dBFS): se compensa para que el nivel sea fiel
+function dynCore(P, kind) {                                          // nodos comunes: medidores de entrada/salida + compresor nativo
+  const g = () => ctx.createGain(), i = g(), o = g(), comp = ctx.createDynamicsCompressor();
+  const anI = ctx.createAnalyser(), anO = ctx.createAnalyser(); anI.fftSize = anO.fftSize = 1024;
+  const bi = new Float32Array(1024), bo = new Float32Array(1024), peak = (an, b) => { an.getFloatTimeDomainData(b); let m = 0; for (let q = 0; q < b.length; q++) { const a = Math.abs(b[q]); if (a > m) m = a; } return dB2(m); };
+  i.connect(anI); o.connect(anO);
+  return { i, o, comp, g, all: [i, o, comp, anI, anO], meter: () => ({ inDb: peak(anI, bi), outDb: peak(anO, bo), gr: comp.reduction }) };
+}
+FXTYPES.comp = {
+  label: 'Flora Compresor', skin: 'dyn', dyn: 'comp', subtitle: 'Compresor visual',
+  params: [['thr', 'Threshold', -60, 0, -24, fmtDbv, 1, 0], ['ratio', 'Ratio', 1, 20, 4, (v) => v.toFixed(1) + ':1', 2, 0], ['att', 'Attack', 0.1, 200, 10, fmtMs2, 2.5, 0], ['rel', 'Release', 10, 1000, 120, fmtMs2, 2, 0],
+    ['knee', 'Knee', 0, 40, 6, fmtDbv, 1, 0], ['makeup', 'Makeup', 0, 24, 0, fmtDbv, 1, 0], ['mix', 'Mix', 0, 1, 1, pct, 1, 0]],
+  make(P) {
+    const c = dynCore(P, 'comp'), cg = c.g(), mk = c.g(), dry = c.g(), wet = c.g(), dl = ctx.createDelay(0.05);
+    c.i.connect(c.comp); c.comp.connect(cg); cg.connect(mk); mk.connect(wet); wet.connect(c.o); c.i.connect(dl); dl.connect(dry); dry.connect(c.o); dl.delayTime.value = 0.006;   // la ruta seca se retrasa lo mismo que el lookahead del compresor
+    const inst = { in: c.i, out: c.o, meter: c.meter,
+      retune() { const t = ctx.currentTime, k = c.comp;
+        k.threshold.setTargetAtTime(P.thr, t, 0.01); k.ratio.setTargetAtTime(P.ratio, t, 0.01); k.knee.setTargetAtTime(P.knee, t, 0.01);
+        k.attack.setTargetAtTime(P.att / 1000, t, 0.01); k.release.setTargetAtTime(P.rel / 1000, t, 0.01);
+        cg.gain.setTargetAtTime(Math.pow(10, dynAuto(P.thr, P.ratio, P.knee) / 20), t, 0.01);
+        mk.gain.setTargetAtTime(Math.pow(10, P.makeup / 20), t, 0.01); wet.gain.setTargetAtTime(P.mix, t, 0.01); dry.gain.setTargetAtTime(1 - P.mix, t, 0.01); },
+      set(id, v) { P[id] = v; inst.retune(); },
+      dispose() { [...c.all, cg, mk, dry, wet, dl].forEach(n => { try { n.disconnect(); } catch (e) {} }); } };
+    inst.retune(); return inst;
+  }
+};
+FXTYPES.limiter = {
+  label: 'Flora Limiter', skin: 'dyn', dyn: 'limiter', subtitle: 'Limitador visual',
+  params: [['gain', 'Gain', 0, 24, 0, fmtDbv, 1, 0], ['ceil', 'Ceiling', -12, 0, -1, fmtDbv, 1, 0], ['rel', 'Release', 10, 500, 80, fmtMs2, 2, 0]],
+  make(P) {
+    const c = dynCore(P, 'limiter'), cg = c.g(), gin = c.g(), clip = ctx.createWaveShaper(); let ck = '';
+    gin.gain.value = 1; c.i.connect(gin); gin.connect(c.comp); c.comp.connect(cg); cg.connect(clip); clip.connect(c.o);
+    const inst = { in: c.i, out: c.o, meter: c.meter,
+      retune() { const t = ctx.currentTime, k = c.comp, ceil = Math.pow(10, P.ceil / 20);
+        gin.gain.setTargetAtTime(Math.pow(10, P.gain / 20), t, 0.01); cg.gain.setTargetAtTime(Math.pow(10, dynAuto(P.ceil - 0.5, 20, 0) / 20), t, 0.01);
+        k.threshold.setTargetAtTime(P.ceil - 0.5, t, 0.005); k.ratio.value = 20; k.knee.value = 0; k.attack.value = 0; k.release.setTargetAtTime(P.rel / 1000, t, 0.01);
+        if (String(P.ceil) !== ck) { ck = String(P.ceil); const N = 2049, cv = new Float32Array(N); for (let q = 0; q < N; q++) cv[q] = clamp((q / (N - 1)) * 2 - 1, -ceil, ceil); clip.curve = cv; } },   // techo duro por si algún pico se escapa
+      set(id, v) { P[id] = v; inst.retune(); },
+      dispose() { [...c.all, cg, gin, clip].forEach(n => { try { n.disconnect(); } catch (e) {} }); } };
+    inst.retune(); return inst;
+  }
+};
+function dynUI(i, k, s) {
+  const def = FXTYPES[s.type], kind = def.dyn, P = s.p, inst = () => { const f = MIXN[i] && MIXN[i].fx[k]; return f && f.inst; };
+  const cv = h('canvas', { class: 'dyncv' }), wrap = h('div', { class: 'dynbox' }, cv);
+  const row = h('div', { class: 'krow' });
+  let knobs = {};
+  withK('fx:' + i + ':' + k + ':' + s.type, (i === 0 ? 'Master' : mixCfg(i).name) + ' · ' + def.label, () => {
+    for (const [id, label, min, max, d, fmt, curve, step] of def.params)
+      knobs[id] = row.append(knob(label, { min, max, value: P[id], def: d, fmt, curve, step, onChange: v => { P[id] = v; const f = inst(); if (f) f.set(id, v); save(); } }));
+  });
+  const ks = [...row.children]; def.params.forEach((q, n) => { knobs[q[0]] = ks[n]; });
+  let W = 300, H = 230; const hist = []; let sm = { inDb: -90, outDb: -90 }, raf = 0;
+  const L = { lo: -60, hi: 0 };
+  const dx = (db) => 10 + (db - L.lo) / (L.hi - L.lo) * (W - 20), dy = (db) => H - 10 - (db - L.lo) / (L.hi - L.lo) * (H - 20);
+  const curveOut = (x) => dynCurve(x, P.thr, P.ratio, P.knee);
+  const frame = () => {
+    if (!cv.isConnected) { cancelAnimationFrame(raf); return; }
+    raf = requestAnimationFrame(frame);
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; W = Math.max(120, r.width || 300);
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const f = inst(), m = f && f.meter ? f.meter() : { inDb: -90, outDb: -90, gr: 0 };
+    sm.inDb = Math.max(m.inDb, sm.inDb - 1.2); sm.outDb = Math.max(m.outDb, sm.outDb - 1.2);
+    c.fillStyle = '#12161a'; c.fillRect(0, 0, W, H); c.font = '10px sans-serif'; c.textBaseline = 'alphabetic';
+    const grW = 26, plotW = W - grW - 8;
+    c.save(); c.beginPath(); c.rect(0, 0, plotW, H); c.clip();
+    if (kind === 'comp') {
+      c.strokeStyle = '#242c34'; c.fillStyle = '#6d7985'; c.lineWidth = 1;
+      for (let d = -60; d <= 0; d += 12) { const x = 10 + (d + 60) / 60 * (plotW - 20), y = dy(d); c.beginPath(); c.moveTo(x, 8); c.lineTo(x, H - 8); c.moveTo(10, y); c.lineTo(plotW - 10, y); c.stroke(); c.fillText(d, x + 2, H - 12); }
+      const X = (db) => 10 + (db + 60) / 60 * (plotW - 20), Y = (db) => H - 10 - (db + 60) / 60 * (H - 20);
+      c.strokeStyle = '#3b4650'; c.beginPath(); c.moveTo(X(-60), Y(-60)); c.lineTo(X(0), Y(0)); c.stroke();                // sin compresión
+      c.strokeStyle = '#ffb347'; c.lineWidth = 2.4; c.beginPath();
+      for (let d = -60; d <= 0; d += 1) { const o = clamp(curveOut(d) + P.makeup, -60, 6); d === -60 ? c.moveTo(X(d), Y(o)) : c.lineTo(X(d), Y(o)); } c.stroke();
+      const tx = X(P.thr), ty = Y(clamp(curveOut(P.thr) + P.makeup, -60, 6));
+      c.strokeStyle = 'rgba(255,179,71,.35)'; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(tx, 8); c.lineTo(tx, H - 8); c.stroke(); c.setLineDash([]);
+      c.fillStyle = '#ffb347'; c.beginPath(); c.arc(tx, ty, 9, 0, 7); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();     // asa: arrastrar = threshold
+      const di = clamp(sm.inDb, -60, 0), dox = X(di), doy = Y(clamp(curveOut(di) + P.makeup, -60, 6));
+      c.fillStyle = '#6fe08a'; c.beginPath(); c.arc(dox, doy, 5, 0, 7); c.fill();                                              // punto en vivo
+      c.fillStyle = '#8a96a2'; c.fillText('entrada (dB) →', plotW - 82, H - 26); c.fillText('salida', 12, 20);
+    } else {
+      hist.push(clamp(-m.gr, 0, 24)); if (hist.length > Math.max(60, Math.round(plotW / 2))) hist.shift();
+      c.strokeStyle = '#242c34'; c.fillStyle = '#6d7985'; c.lineWidth = 1;
+      for (let d = 0; d <= 24; d += 6) { const y = 8 + d / 24 * (H - 40); c.beginPath(); c.moveTo(0, y); c.lineTo(plotW, y); c.stroke(); c.fillText('-' + d, 3, y - 2); }
+      c.fillStyle = 'rgba(255,90,70,.85)'; hist.forEach((v, q) => { const x = plotW - (hist.length - q) * 2; c.fillRect(x, 8, 2, v / 24 * (H - 40)); });
+      c.fillStyle = '#8a96a2'; c.fillText('reducción de ganancia (dB)', 6, H - 6);
+    }
+    c.restore();
+    // medidores: entrada y salida (barra fina) + reducción de ganancia
+    const bar = (x, w, db, col) => { const hh = clamp((db + 60) / 60, 0, 1) * (H - 20); c.fillStyle = '#1b2127'; c.fillRect(x, 10, w, H - 20); c.fillStyle = col; c.fillRect(x, H - 10 - hh, w, hh); };
+    if (kind === 'limiter') {
+      const cy = H - 10 - clamp((P.ceil + 60) / 60, 0, 1) * (H - 20);
+      c.strokeStyle = '#6fb1ff'; c.lineWidth = 1.5; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(0, cy); c.lineTo(plotW, cy); c.stroke(); c.setLineDash([]);
+    }
+    bar(plotW + 4, 5, sm.inDb, '#6fe08a'); bar(plotW + 11, 5, sm.outDb, sm.outDb > -1 ? '#ff5a46' : '#4aa3ff');
+    const gh = clamp(-m.gr / 24, 0, 1) * (H - 20); c.fillStyle = '#1b2127'; c.fillRect(plotW + 18, 10, 8, H - 20); c.fillStyle = '#ff7a5a'; c.fillRect(plotW + 18, 10, 8, gh);
+    c.fillStyle = '#aeb8c2'; c.font = '8px sans-serif'; c.textAlign = 'center'; c.fillText('E', plotW + 6.5, 8); c.fillText('S', plotW + 13.5, 8); c.fillText('GR', plotW + 22, 8); c.textAlign = 'left';
+  };
+  // arrastrar el threshold (compresor) o el techo (limiter)
+  const key = kind === 'comp' ? 'thr' : 'ceil', q = def.params.find(x => x[0] === key);
+  const setVal = (v) => { v = clamp(Math.round(v * 2) / 2, q[2], q[3]); const kn = knobs[key]; if (kn && kn.setValue) kn.setValue(v, true); else { P[key] = v; const f = inst(); if (f) f.set(key, v); save(); } };
+  let dragging = false;
+  const fromEv = (e) => { const r = cv.getBoundingClientRect(), plotW = r.width - 34;
+    return kind === 'comp' ? ((e.clientX - r.left - 10) / (plotW - 20)) * 60 - 60 : (1 - (e.clientY - r.top - 10) / (H - 20)) * 60 - 60; };
+  cv.addEventListener('pointerdown', (e) => { dragging = true; cv.setPointerCapture(e.pointerId); setVal(fromEv(e)); });
+  cv.addEventListener('pointermove', (e) => { if (dragging) setVal(fromEv(e)); });
+  cv.addEventListener('pointerup', () => { dragging = false; }); cv.addEventListener('pointercancel', () => { dragging = false; });
+  wrap.append(row, h('small', { class: 'shint' }, kind === 'comp' ? 'Arrastrá sobre el gráfico para mover el threshold. Punto verde = nivel de entrada en vivo; barra roja = reducción.' : 'Arrastrá en vertical sobre el gráfico para mover el techo (línea azul). El gráfico rojo muestra cuánto baja el limiter.'));
+  setTimeout(frame, 0);
+  return wrap;
+}
 const mixCfg = (i) => (i === 0 ? S.mixer.master : S.mixer.ins[i - 1]);
 function mixNodes(i) {
   if (MIXN[i]) return MIXN[i];
@@ -2786,6 +2902,7 @@ function fxKnobs(i, k, rebuild) {
   const cfg = mixCfg(i), s = cfg.fx[k]; if (!s) return h('div');
   const def = FXTYPES[s.type], nm = (i === 0 ? 'Master' : cfg.name) + ' · ';
   if (def.skin === 'eq') return eqUI(i, k, s);
+  if (def.skin === 'dyn') return dynUI(i, k, s);
   if (def.skin !== 'amp') {
     const row = h('div', { class: 'krow' });
     withK('fx:' + i + ':' + k + ':' + s.type, nm + def.label, () => {
