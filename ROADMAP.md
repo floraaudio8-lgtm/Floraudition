@@ -92,3 +92,4 @@ Pendiente, en este orden sugerido:
 - Proyectos: al elegir carpeta se crea 'My Proyects'; al guardar se pide el nombre y se crea My Proyects/<nombre>/<nombre>.FEP. Pendiente: copiar ahí los samples/SF2 usados.
 - Demo Guitar Test: al elegir la carpeta se crea My Proyects/Guitar Test/ con Guitar Test.FEP y .ogg (www/demo_project.js). Requiere ultimate_guitar_kit_2.SF2 en la carpeta.
 - Playlist ampliada a 1000 compases (BARS=1000); filas guardadas sin ceros finales.
+- File → Nuevo proyecto: pregunta Guardar / No guardar / Cancelar y arranca vacío.

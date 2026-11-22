@@ -835,7 +835,7 @@ function sheet(title, content, opts = {}) {
   api.el = sh; stack.push(api);
   return api;
 }
-function dialog({ title, text, value = '', input = false, ok = 'Aceptar', cancel = 'Cancelar' }) {
+function dialog({ title, text, value = '', input = false, ok = 'Aceptar', cancel = 'Cancelar', extra = '' }) {
   return new Promise((res) => {
     const inp = input ? h('input', { class: 'dinp', type: 'text', value }) : null;
     const done = (v) => { bg.remove(); res(v); };
@@ -843,6 +843,7 @@ function dialog({ title, text, value = '', input = false, ok = 'Aceptar', cancel
       h('b', {}, title), text ? h('p', {}, text) : null, inp,
       h('div', { class: 'dact' },
         cancel ? h('button', { onclick: () => done(null) }, cancel) : null,
+        extra ? h('button', { onclick: () => done('extra') }, extra) : null,
         h('button', { class: 'ok', onclick: () => done(input ? inp.value : true) }, ok))));
     $('#overlay').append(bg);
     if (inp) setTimeout(() => { inp.focus(); inp.select(); }, 50);
@@ -2980,7 +2981,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__daw = { saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__daw = { newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {
@@ -3076,7 +3077,7 @@ function saveExported(bytes, name, fmt) {
       const dir = FS().createFolder(fsRoot.id, 'Exports') || fsRoot.id;
       if (FS().writeFile(dir, name, b64())) { flash('Exportado en «Exports/' + name + '» (' + fmtSize(bytes.length) + ')'); if (curPanel === 'files') renderFiles(); return; }
     }
-    if (window.AndroidBridge && AndroidBridge.saveFile) { AndroidBridge.saveFile(name, b64()); return; }
+    if (window.AndroidBridge && AndroidBridge.saveFile) { AndroidBridge.saveFile(name, b64()); return true; }
   } catch (e) { /* cae al método de descarga */ }
   const a = h('a', { href: URL.createObjectURL(new Blob([bytes], { type: MIME })), download: name });
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
@@ -3097,7 +3098,7 @@ const cleanName = (n) => String(n || '').replace(/[\\/:*?"<>|]+/g, '').replace(/
 async function saveProject() {
   const def = cleanName(S.projName) || cleanName(S.patterns[S.cur] && S.patterns[S.cur].name) || 'Proyecto';
   const asked = await dialog({ title: 'Guardar proyecto', text: FS() && fsLoadRoot() ? 'Se crea una carpeta con este nombre dentro de «My Proyects» y el .FEP va adentro.' : 'Nombre del proyecto:', value: def, input: true, ok: 'Guardar' });
-  if (asked == null) return;
+  if (asked == null) return false;
   const pname = cleanName(asked) || def; S.projName = pname; save();
   const json = JSON.stringify({ fep: 1, app: 'Flora Ensamble', saved: new Date().toISOString(), project: JSON.parse(stateJson()) }, null, 1);
   const name = pname + '.FEP';
@@ -3106,13 +3107,23 @@ async function saveProject() {
   if (FS() && fsLoadRoot()) {                                         // carpeta de trabajo elegida: My Proyects / <nombre> / <nombre>.FEP
     try {
       const base = FS().createFolder(fsRoot.id, 'My Proyects') || fsRoot.id, dir = FS().createFolder(base, pname);
-      if (dir && FS().writeFile(dir, name, b64())) { flash('Guardado en «My Proyects/' + pname + '»'); if (curPanel === 'files') renderFiles(); return; }
+      if (dir && FS().writeFile(dir, name, b64())) { flash('Guardado en «My Proyects/' + pname + '»'); if (curPanel === 'files') renderFiles(); return true; }
     } catch (e) { /* cae al guardado manual */ }
     flash('No se pudo guardar en la carpeta; elegí dónde guardarlo');
   }
   if (window.AndroidBridge && AndroidBridge.saveFile) { AndroidBridge.saveFile(name, b64()); return; }   // selector de guardado del sistema
   const a = h('a', { href: URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' })), download: name });
   document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  return true;
+}
+async function newProject() {
+  const a = await dialog({ title: 'Nuevo proyecto', text: '¿Querés guardar el proyecto actual antes de empezar uno vacío?', ok: 'Guardar', extra: 'No guardar', cancel: 'Cancelar' });
+  if (a == null) return;
+  if (a === true && !await saveProject()) return;            // si cancela el guardado, no se borra nada
+  stop();
+  S = defaultState(); S.projName = '';
+  saveNow();
+  location.reload();
 }
 async function importProject(text, name) {
   let o;
@@ -3241,6 +3252,8 @@ setTimeout(async () => {                                            // primer in
 }, 900);
 $('#btnFile').addEventListener('click', () => {
   const sh = sheet('File', h('div', { class: 'fmenu' },
+    h('button', { onclick: () => { sh.close(); newProject(); } },
+      h('b', {}, 'Nuevo proyecto'), h('small', {}, 'Empezar uno vacío (te pregunta si guardar el actual)')),
     h('button', { onclick: () => { openProject(); sh.close(); } },
       h('b', {}, 'Abrir proyecto'), h('small', {}, 'Elegir un archivo .FEP')),
     h('button', { onclick: () => { sh.close(); exportDialog(); } },
