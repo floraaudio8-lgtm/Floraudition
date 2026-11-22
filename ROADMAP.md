@@ -98,3 +98,4 @@ Pendiente, en este orden sugerido:
 - Flora Valve: módulos ilimitados (botón + al final; cada módulo con selector y ✕; param mcount, prefijos sN_ para 3+).
 - Flora EQ: efecto con bandas ilimitadas (toque crea, doble toque borra, mantener+arrastrar vertical = Q; arriba baja Q). Bandas en s.p.bands; tipos campana/shelf/cortes.
 - Automatizaciones: hasta 2 por parámetro (segunda pulsación larga crea «(2)»; tercera avisa del máximo).
+- Editor de automatización: botones Snap X (1/4 de compás) y Snap Y (1/16 del rango), se recuerdan.

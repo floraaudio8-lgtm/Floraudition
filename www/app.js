@@ -3008,6 +3008,8 @@ function editAuto(a) {
   const W = 480, H = 220, cv = h('canvas', { class: 'sedit aedit', width: W, height: H }), info = h('div', { class: 'tag' }, '');
   let erase = false, sel = -1;
   const reg = () => KREG.get(a.pid);
+  const sn = { x: !!S.ui.asx, y: !!S.ui.asy };                      // snap a la grilla: X = 1/4 de compás, Y = 1/16 del rango
+  const snX = (v) => sn.x ? clamp(Math.round(v * a.len * 4) / (a.len * 4), 0, 1) : v, snY = (v) => sn.y ? clamp(Math.round(v * 16) / 16, 0, 1) : v;
   const draw = () => {
     const x = cv.getContext('2d'); x.clearRect(0, 0, W, H);
     x.strokeStyle = '#2a3139'; x.lineWidth = 1; x.beginPath();
@@ -3024,23 +3026,25 @@ function editAuto(a) {
     cv.setPointerCapture(e.pointerId); const [x, y, r] = pos(e);
     let best = -1, bd = 1e9; a.pts.forEach(([px, py], i) => { const d = Math.hypot((px - x) * r.width, (py - y) * r.height); if (d < bd) { bd = d; best = i; } });
     if (bd < 22) { if (erase) { if (a.pts.length > 2 && best > 0 && best < a.pts.length - 1) a.pts.splice(best, 1); sel = -1; } else sel = best; }
-    else if (!erase) { const i = a.pts.findIndex(p => p[0] > x); const at = i < 0 ? a.pts.length : i; a.pts.splice(at, 0, [x, y]); sel = at; }
+    else if (!erase) { const sx = clamp(snX(x), 0.002, 0.998), i = a.pts.findIndex(p => p[0] > sx); const at = i < 0 ? a.pts.length : i; a.pts.splice(at, 0, [sx, snY(y)]); sel = at; }
     draw();
   });
   cv.addEventListener('pointermove', (e) => {
     if (!cv.hasPointerCapture(e.pointerId) || sel < 0 || !a.pts[sel]) return; const [x, y] = pos(e), last = a.pts.length - 1;
-    a.pts[sel][1] = y;
-    if (sel > 0 && sel < last) a.pts[sel][0] = clamp(x, a.pts[sel - 1][0] + 0.002, a.pts[sel + 1][0] - 0.002);
+    a.pts[sel][1] = snY(y);
+    if (sel > 0 && sel < last) a.pts[sel][0] = clamp(snX(x), a.pts[sel - 1][0] + 0.002, a.pts[sel + 1][0] - 0.002);
     draw();
   });
   cv.addEventListener('pointerup', () => { save(); refreshClips(); renderAutos(); });
   const be = h('button', { class: 'rchip', onclick: () => { erase = !erase; be.classList.toggle('on', erase); draw(); } }, 'Borrar puntos');
+  const mkSnap = (ax, label, key) => { const b = h('button', { class: 'rchip' + (sn[ax] ? ' on' : ''), 'aria-label': 'Snap ' + label, onclick: () => { sn[ax] = !sn[ax]; S.ui[key] = sn[ax]; b.classList.toggle('on', sn[ax]); save(); } }, 'Snap ' + label); return b; };
+  const snapX = mkSnap('x', 'X', 'asx'), snapY = mkSnap('y', 'Y', 'asy');
   const len = h('b', { class: 'alen' }, a.len + ' compases');
   const setLen = (d) => { a.len = clamp(a.len + d, 1, 32); len.textContent = a.len + ' compases'; draw(); save(); refreshClips(); renderAutos(); };
   const flat = h('button', { class: 'rchip', onclick: () => { const u = a.pts[0][1]; a.pts = [[0, u], [1, u]]; sel = -1; draw(); save(); refreshClips(); renderAutos(); } }, 'Plano');
   draw();
   sheet('Automatización', h('div', { class: 'box' }, info, cv,
-    h('div', { class: 'mxh' }, be, flat, h('span', { class: 'alr' }, h('button', { class: 'rchip', onclick: () => setLen(-1) }, '−'), len, h('button', { class: 'rchip', onclick: () => setLen(1) }, '+'))),
+    h('div', { class: 'mxh' }, snapX, snapY, be, flat, h('span', { class: 'alr' }, h('button', { class: 'rchip', onclick: () => setLen(-1) }, '−'), len, h('button', { class: 'rchip', onclick: () => setLen(1) }, '+'))),
     h('small', { class: 'shint' }, 'Tocá para agregar un punto, arrastrá para moverlo. Sonará cuando la arrastres a la playlist y reproduzcas en modo SONG.')));
 }
 function smpName(sm) {                                   // tocar = escuchar; mantener presionado = menú (Duplicar / Editar)
@@ -3148,7 +3152,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__daw = { newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__daw = { editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {
