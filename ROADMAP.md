@@ -90,3 +90,4 @@ Pendiente, en este orden sugerido:
 - Flora Pedal: pedal de expresión (HEEL–TOE) en modo WAH o VOL, con botón PEDAL FX on/off; posición, on/off y modo automatizables (mantener presionado).
 - Escala: botón 'Detectar escala' (analiza las notas del pattern y propone las 4 tonalidades más parecidas) + 10 escalas nuevas (modos, menor armónica/melódica, pentatónicas, blues).
 - Proyectos: al elegir carpeta se crea 'My Proyects'; al guardar se pide el nombre y se crea My Proyects/<nombre>/<nombre>.FEP. Pendiente: copiar ahí los samples/SF2 usados.
+- Demo Guitar Test: al elegir la carpeta se crea My Proyects/Guitar Test/ con Guitar Test.FEP y .ogg (www/demo_project.js). Requiere ultimate_guitar_kit_2.SF2 en la carpeta.

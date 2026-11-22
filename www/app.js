@@ -3083,7 +3083,13 @@ function saveExported(bytes, name, fmt) {
 let projectsChecked = false;
 function ensureMyProjects() {                              // al elegir la carpeta de trabajo: crea «My Proyects» (acá van los .FEP, cada uno en su carpeta)
   if (projectsChecked || !FS() || !fsLoadRoot()) return; projectsChecked = true;
-  try { if (FS().createFolder(fsRoot.id, 'My Proyects') && curPanel === 'files') renderFiles(); } catch (e) { projectsChecked = false; }
+  try {
+    const base = FS().createFolder(fsRoot.id, 'My Proyects'); if (!base) return;
+    const D = window.DEMO_PROJECT;                                   // proyecto demo «Guitar Test»: .FEP + audio de referencia
+    if (D) { const dir = FS().createFolder(base, D.name), l = dir && fsList(dir);
+      if (dir && l && !l.some(x => x.name === D.name + '.FEP')) { FS().writeFile(dir, D.name + '.FEP', D.fep); FS().writeFile(dir, D.name + '.ogg', D.ogg); } }
+    if (curPanel === 'files') renderFiles();
+  } catch (e) { projectsChecked = false; }
 }
 const cleanName = (n) => String(n || '').replace(/[\\/:*?"<>|]+/g, '').replace(/\.fep$/i, '').trim();
 async function saveProject() {
