@@ -95,7 +95,7 @@ if (S.channels.some(c => !PLUGINS[c.type])) {                 // proyectos con p
 }
 const WAVES = ['sine', 'triangle', 'sawtooth', 'square', 'rsaw', 'noise'];
 function defParams(type) {
-  if (type === 'b808') return { vol: 0.8, pan: 0, rev: 0, chor: 0, wave: 0.1, a: 3, d: 700, s: 0.55, r: 280, bounce: 7, btime: 70 };
+  if (type === 'b808') return { vol: 0.8, pan: 0, rev: 0, chor: 0, wave: 0.1, a: 3, d: 700, s: 0.55, r: 280, bounce: 7, btime: 70, mono: true };
   if (type === 'violin') return violinParams();
   if (type === 'osc3') return {
     vol: 0.8, pan: 0, rev: 0, chor: 0, env: 2, a: 5, d: 250, s: 600, r: 250,
@@ -1493,6 +1493,9 @@ function play808(ch, note, t, dur, vel) {
   o.connect(env); env.connect(out);
   trackVoice(o); lfoVoice(ch, o);
   o.addEventListener('ended', () => env.disconnect());
+  const last = ch.v808;                                            // modo mono: la nota nueva corta a la anterior (como un 808 real)
+  if (p.mono !== false && last && last.t0 < t && last.end > t) { try { last.g.cancelScheduledValues(t); last.g.setTargetAtTime(0, t, 0.006); last.o.stop(t + 0.05); } catch (e) {} }
+  ch.v808 = { o, g, t0: t, end: tEnd + R * 2 };
   o.start(t); o.stop(tEnd + R * 2 + 0.1);
   let cur = note;
   return { glide(n2, tg, gd) { o.frequency.cancelScheduledValues(tg); o.frequency.setValueAtTime(440 * Math.pow(2, (cur - 69) / 12), tg); o.frequency.exponentialRampToValueAtTime(440 * Math.pow(2, (n2 - 69) / 12), tg + gd); cur = n2; } };
@@ -1537,7 +1540,8 @@ function build808(ch) {
   };
   const K = (label, key, min, max, def, fmt, curve = 1, step = 0) => knob(label, { min, max, value: p[key], def, fmt, curve, step, onChange: v => { p[key] = v; save(); draw(); } });
   const ms = (v) => (v >= 1000 ? (v / 1000).toFixed(2) + ' s' : Math.round(v) + ' ms');
-  root.append(h('div', { class: 'box opt' }, h('h4', {}, 'FORMA DE ONDA'), h('div', { class: 'krow' }, K('Wave', 'wave', 0, 1, 0.1, (v) => v < 0.02 ? 'Seno' : v > 0.98 ? 'Cuadrada' : Math.round(v * 100) + '% cuad.'))));
+  const mono = h('button', { class: 'rchip' + (p.mono !== false ? ' on' : ''), onclick: () => { p.mono = p.mono === false; mono.classList.toggle('on', p.mono !== false); mono.textContent = p.mono !== false ? 'MONO: ON' : 'MONO: OFF'; save(); } }, p.mono !== false ? 'MONO: ON' : 'MONO: OFF');
+  root.append(h('div', { class: 'box opt' }, h('h4', {}, 'FORMA DE ONDA'), h('div', { class: 'krow' }, K('Wave', 'wave', 0, 1, 0.1, (v) => v < 0.02 ? 'Seno' : v > 0.98 ? 'Cuadrada' : Math.round(v * 100) + '% cuad.'), mono)));
   root.append(h('div', { class: 'box opt' }, h('h4', {}, 'ENVOLVENTE'), h('div', { class: 'krow' },
     K('Attack', 'a', 1, 500, 3, ms, 2.5), K('Decay', 'd', 20, 3000, 700, ms, 2.2), K('Sustain', 's', 0, 1, 0.55, pct), K('Release', 'r', 10, 3000, 280, ms, 2.2))));
   root.append(h('div', { class: 'box opt' }, h('h4', {}, 'BOUNCY (PITCH)'), h('div', { class: 'krow' },
