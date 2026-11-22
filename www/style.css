@@ -575,3 +575,27 @@ button:disabled{box-shadow:none}
    #c8cac6;box-shadow:inset 0 0 14px #0009}
 .amplogo{position:absolute;left:14px;top:12px;font:italic 700 40px 'Brush Script MT','Segoe Script',Georgia,serif;color:#fff;text-shadow:-1.5px -1.5px 0 #000,1.5px -1.5px 0 #000,-1.5px 1.5px 0 #000,1.5px 1.5px 0 #000,3px 3px 0 #000;transform:rotate(-5deg)}
 .amptag{position:absolute;right:10px;bottom:6px;font:italic 11px Georgia,serif;color:#222;background:#e8e8e4cc;padding:0 6px;border-radius:2px}
+
+/* ===== Flora Pedal: pedalera multiefecto ===== */
+.pedal{background:linear-gradient(#e4e8ec,#b9c0c7 55%,#a4acb4);border:2px solid #4b5159;border-left:8px solid #2f5fb8;border-right:8px solid #2f5fb8;border-radius:8px;padding:8px;color:#1c2024;box-shadow:inset 0 1px 0 #fff,0 3px 9px #0008}
+.ptop{display:flex;align-items:center;gap:8px;padding-bottom:6px}
+.pled{background:#1a0606;color:#ff3a2a;font:700 24px 'Courier New',monospace;padding:2px 8px;border-radius:3px;box-shadow:inset 0 0 6px #000;text-shadow:0 0 6px #ff2a1a}
+.pknobs{flex:1;display:flex;justify-content:space-around}
+.pedal .knob{width:46px}
+.pedal .kn{width:34px;height:34px;background:radial-gradient(circle at 35% 28%,#fafbfc,#9aa1a7 45%,#2f353a);border:2px solid #15181b}
+.pedal .kn i{background:#111;box-shadow:none;height:9px}
+.pedal .knob label{color:#1c2024;font-weight:700;font-size:8.5px;letter-spacing:.05em;text-transform:uppercase}
+.pedal .knob .kv{color:#39424a;font-size:8.5px}
+.pmods{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;border-top:2px solid #8a929a;padding-top:6px}
+.pmod{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.ptit{font-weight:800;font-size:10px;letter-spacing:.04em;background:#101214;color:#fff;border-radius:3px;padding:2px 6px;display:flex;align-items:center;gap:4px}
+.ptit i{width:7px;height:7px;border-radius:50%;background:#e8321f;box-shadow:0 0 4px #ff3a2a}
+.pdial{width:84px;height:84px;border-radius:50%;background:repeating-conic-gradient(#d9dde1 0 6deg,#6a727a 6deg 12deg);border:3px solid #2a2f34;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 5px #0007,inset 0 0 0 5px #11151a}
+.pdisp{width:62px;height:62px;border-radius:50%;border:0;background:radial-gradient(#323a42,#14181c);color:#f2f4f5;font:700 11px sans-serif;text-align:center;text-align-last:center;appearance:none;-webkit-appearance:none;padding:0}
+.parr{display:flex;gap:10px}.parr button{min-width:34px;height:26px;border:1px solid #1f2428;border-radius:4px;background:linear-gradient(#f0f2f4,#b4bbc2);color:#111;font-size:12px}
+.pkn{display:flex;justify-content:center;min-height:66px}
+.pfoot{display:flex;align-items:center;gap:8px;margin-top:8px;border-top:2px solid #8a929a;padding-top:8px}
+.plogo{flex:1;font:italic 400 22px Georgia,serif;color:#2c3339}.plogo b{font-weight:400;color:#2f5fb8;margin-left:6px}
+.ppad{flex:0 0 96px;height:52px;border:2px solid #14171a;border-radius:6px;background:linear-gradient(#41484f,#1c2024);color:#fff;font-weight:800;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ppad small{font-size:8px;font-weight:400;opacity:.7}.ppad.on{box-shadow:0 0 0 2px #9be25f,0 0 8px #8fe65f}.ppad.del{background:linear-gradient(#7a2a24,#3d1210)}
+.pfoot{background:none!important}

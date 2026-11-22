@@ -2142,6 +2142,62 @@ function springIR() {
   }
   return (springIRc = b);
 }
+
+/* Flora Pedal: multiefecto de pedalera (amp + modulación + ambiente) con módulos intercambiables */
+const PED_AMPS = ['Apagado', 'Clean', 'Crunch', 'Lead', 'Fuzz', 'Acoustic', 'Comp'];
+const PED_MODS = ['Apagado', 'Chorus', 'Flanger', 'Phaser', 'Tremolo', 'Auto-Wah', 'Vibrato'];
+const PED_AMBS = ['Apagado', 'Delay', 'Echo', 'Room', 'Hall', 'Spring'];
+function pedMod(type, P) {
+  const g = () => ctx.createGain(), i = g(), o = g(), all = [i, o];
+  const lfo = ctx.createOscillator(), lg = g(); lfo.type = type === 4 ? 'sine' : 'triangle'; lfo.connect(lg); lfo.start(); all.push(lg);
+  const nd = (n) => { all.push(n); return n; };
+  let upd = () => {};
+  const dryw = (wetGain, dryGain, core, coreOut) => { const d = nd(g()), w = nd(g()); d.gain.value = dryGain; w.gain.value = wetGain; i.connect(d); d.connect(o); i.connect(core); coreOut.connect(w); w.connect(o); };
+  const dep = () => clamp(P.depthM, 0, 1);
+  if (type === 1 || type === 2 || type === 6) {          // chorus / flanger / vibrato: retardo modulado
+    const d = nd(ctx.createDelay(0.1)); lg.connect(d.delayTime);
+    const base = type === 1 ? 0.025 : type === 2 ? 0.004 : 0.01, amt = type === 1 ? 0.006 : type === 2 ? 0.003 : 0.004;
+    d.delayTime.value = base;
+    if (type === 6) { i.connect(d); d.connect(o); } else dryw(type === 1 ? 0.7 : 0.8, 1, d, d);
+    if (type === 2) { const fb = nd(g()); fb.gain.value = 0.55; d.connect(fb); fb.connect(d); }
+    upd = () => { lg.gain.value = dep() * amt; };
+  } else if (type === 3) {                                // phaser: 4 pasa-todo con LFO
+    let prev = null, first = null;
+    const aps = [0, 1, 2, 3].map(() => { const a = nd(ctx.createBiquadFilter()); a.type = 'allpass'; a.frequency.value = 900; a.Q.value = 0.8; lg.connect(a.frequency); if (prev) prev.connect(a); else first = a; prev = a; return a; });
+    dryw(0.9, 1, first, prev);
+    upd = () => { lg.gain.value = dep() * 700; };
+  } else if (type === 4) {                                // trémolo
+    const t = nd(g()); i.connect(t); t.connect(o); lg.connect(t.gain);
+    upd = () => { t.gain.value = 1 - dep() * 0.5; lg.gain.value = dep() * 0.5; };
+  } else if (type === 5) {                                // auto-wah
+    const b = nd(ctx.createBiquadFilter()); b.type = 'bandpass'; b.frequency.value = 900; b.Q.value = 5; lg.connect(b.frequency);
+    dryw(1.8, 0.3, b, b);
+    upd = () => { lg.gain.value = dep() * 750; };
+  } else { i.connect(o); }
+  const inst = { in: i, out: o,
+    update() { lfo.frequency.setTargetAtTime(0.1 * Math.pow(120, clamp(P.speedM, 0, 1)), ctx.currentTime, 0.02); upd(); },
+    dispose() { try { lfo.stop(); } catch (e) {} all.forEach(n => { try { n.disconnect(); } catch (e) {} }); try { lfo.disconnect(); } catch (e) {} } };
+  inst.update(); return inst;
+}
+function pedAmb(type, P) {
+  const g = () => ctx.createGain(), i = g(), o = g(), dry = g(), wet = g(), all = [i, o, dry, wet];
+  const nd = (n) => { all.push(n); return n; };
+  i.connect(dry); dry.connect(o); wet.connect(o);
+  let ret = () => {};
+  if (type === 1 || type === 2) {                         // delay (corchea con puntillo) / eco largo
+    const d = nd(ctx.createDelay(3)), fb = nd(g()), lp = nd(ctx.createBiquadFilter()); lp.type = 'lowpass'; lp.frequency.value = type === 1 ? 5500 : 3500;
+    fb.gain.value = type === 1 ? 0.38 : 0.55; i.connect(d); d.connect(lp); lp.connect(fb); fb.connect(d); lp.connect(wet);
+    ret = () => d.delayTime.setTargetAtTime(clamp(type === 1 ? stepDur() * 3 : stepDur() * 6, 0.02, 2.9), ctx.currentTime, 0.02);
+  } else if (type >= 3) {                                 // room / hall / spring
+    const cv = nd(ctx.createConvolver()); i.connect(cv); cv.connect(wet);
+    setTimeout(() => { try { cv.buffer = type === 5 ? springIR() : type === 3 ? makeIR2(0.2, 0.7, 0.3) : makeIR2(0.8, 0.85, 0.6); } catch (e) {} }, 0);
+  }
+  const inst = { in: i, out: o, retune() { ret(); },
+    update() { const d = clamp(P.depthA, 0, 1), rv = type >= 3; wet.gain.setTargetAtTime(d * (rv ? 1.3 : 0.8), ctx.currentTime, 0.02); dry.gain.setTargetAtTime(1 - (rv ? 0.3 : 0.1) * d, ctx.currentTime, 0.02); ret(); },
+    dispose() { fxLive.delete(inst); all.forEach(n => { try { n.disconnect(); } catch (e) {} }); } };
+  fxLive.add(inst); inst.update(); return inst;
+}
+const PED_KN = (id, label, d) => [id, label, 0, 1, d, (v) => (v * 10).toFixed(1), 1, 0];
 const FXTYPES = {
   valve: {
     label: 'Flora Valve', skin: 'amp', subtitle: "Fender '65 Deluxe Reverb",
@@ -2181,6 +2237,42 @@ const FXTYPES = {
           sp(wet.gain, P.mix); sp(dry.gain, 1 - P.mix); },
         set(id, v) { P[id] = v; inst.retune(); },
         dispose() { fxLive.delete(inst); try { lfo.stop(); } catch (e) {} try { lfo.disconnect(); } catch (e) {} all.forEach(n => { try { n.disconnect(); } catch (e) {} }); }
+      };
+      fxLive.add(inst); inst.retune(); return inst;
+    }
+  },
+
+  pedal: {
+    label: 'Flora Pedal', skin: 'pedal', subtitle: 'Multiefecto de pedalera',
+    params: [PED_KN('gain', 'Gain', 0.5), PED_KN('treble', 'Treble', 0.5), PED_KN('middle', 'Middle', 0.5), PED_KN('bass', 'Bass', 0.5), PED_KN('volume', 'Volume', 0.6),
+      ['amp', 'Amp type', 0, 6, 2, (v) => PED_AMPS[v], 1, 1], ['mod', 'Modulation', 0, 6, 1, (v) => PED_MODS[v], 1, 1], ['amb', 'Ambience', 0, 5, 4, (v) => PED_AMBS[v], 1, 1],
+      PED_KN('depthM', 'Depth', 0.5), PED_KN('speedM', 'Speed', 0.4), PED_KN('depthA', 'Depth', 0.35)],
+    make(P) {
+      const g = () => ctx.createGain(), bq = (t, f) => { const n = ctx.createBiquadFilter(); n.type = t; n.frequency.value = f; return n; };
+      const i = g(), o = g(), pre = g(), ws = ctx.createWaveShaper(), comp = ctx.createDynamicsCompressor(), body = bq('peaking', 220), hp = bq('highpass', 60);
+      const bass = bq('lowshelf', 120), mid = bq('peaking', 800), treb = bq('highshelf', 3200), vol = g(), modH = g(), ambH = g(), lpc = bq('lowpass', 6000);
+      ws.oversample = '2x'; mid.Q.value = 0.8;
+      i.connect(hp); hp.connect(comp); comp.connect(pre); pre.connect(ws); ws.connect(lpc); lpc.connect(body); body.connect(bass); bass.connect(mid); mid.connect(treb); treb.connect(vol); vol.connect(modH);
+      const base = [i, o, pre, ws, comp, body, hp, bass, mid, treb, vol, modH, ambH, lpc];
+      let mod = null, amb = null, mT = -1, aT = -1;
+      const secs = () => {
+        const mt = Math.round(P.mod), at = Math.round(P.amb);
+        if (mt !== mT) { try { modH.disconnect(); } catch (e) {} if (mod) mod.dispose(); mod = mt ? pedMod(mt, P) : null; mT = mt;
+          if (mod) { modH.connect(mod.in); mod.out.connect(ambH); } else modH.connect(ambH); }
+        if (at !== aT) { try { ambH.disconnect(); } catch (e) {} if (amb) amb.dispose(); amb = at ? pedAmb(at, P) : null; aT = at;
+          if (amb) { ambH.connect(amb.in); amb.out.connect(o); } else ambH.connect(o); }
+      };
+      const CURVE = { 1: [0.05, 1.6, 0.8], 2: [0.12, 4, 1.4], 3: [0.2, 10, 2.2], 4: [0.3, 28, 3.2] };
+      const inst = { in: i, out: o,
+        retune() { const t = ctx.currentTime, a = Math.round(P.amp), c = CURVE[a];
+          if (c) { ws.curve = tubeCurve(c[0], c[1]); pre.gain.setTargetAtTime(0.4 + P.gain * c[2] * 3, t, 0.02); } else { ws.curve = null; pre.gain.setTargetAtTime(a === 5 ? 1.2 : 1, t, 0.02); }
+          if (a === 6) { comp.threshold.value = -34; comp.ratio.value = 10; comp.attack.value = 0.005; comp.release.value = 0.2; comp.knee.value = 8; } else { comp.threshold.value = 0; comp.ratio.value = 1; }
+          body.gain.setTargetAtTime(a === 5 ? 5 : 0, t, 0.02); body.Q.value = 1.2; lpc.frequency.setTargetAtTime(a === 4 ? 3800 : a === 3 ? 4800 : a === 5 ? 12000 : 7500, t, 0.02);
+          bass.gain.setTargetAtTime((P.bass - 0.5) * 24, t, 0.02); mid.gain.setTargetAtTime((P.middle - 0.5) * 20, t, 0.02); treb.gain.setTargetAtTime((P.treble - 0.5) * 24, t, 0.02);
+          vol.gain.setTargetAtTime(P.volume * 1.15 / (c ? 1 + P.gain * c[2] * 0.7 : 1), t, 0.02);
+          secs(); if (mod) mod.update(); if (amb) amb.update(); },
+        set(id, v) { P[id] = v; inst.retune(); },
+        dispose() { if (mod) mod.dispose(); if (amb) amb.dispose(); fxLive.delete(inst); base.forEach(n => { try { n.disconnect(); } catch (e) {} }); }
       };
       fxLive.add(inst); inst.retune(); return inst;
     }
@@ -2331,9 +2423,42 @@ function renderMixFx() {
     box.append(row);
   });
 }
+
+let curFxSheet = null;
+function pedalUI(i, k, s) {
+  const cfg = mixCfg(i), P = s.p, wrap = h('div', { class: 'pedal' });
+  const live = (id, v) => { P[id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(id, v); save(); };
+  const kn = (id, label) => { const q = FXTYPES.pedal.params.find(x => x[0] === id);
+    return knob(label || q[1], { min: q[2], max: q[3], value: P[id], def: q[4], fmt: q[5], curve: q[6], step: q[7], onChange: v => live(id, v) }); };
+  const module = (title, id, names, extra) => {
+    const sel = h('select', { class: 'pdisp', 'aria-label': title }, names.map((n, j) => h('option', { value: j }, n)));
+    const paint = () => { sel.value = String(Math.round(P[id])); };
+    sel.onchange = () => { live(id, +sel.value); };
+    const step = (d) => { live(id, (Math.round(P[id]) + d + names.length) % names.length); paint(); };
+    paint();
+    return h('div', { class: 'pmod' }, h('div', { class: 'ptit' }, h('i'), title),
+      h('div', { class: 'pdial' }, sel),
+      h('div', { class: 'parr' }, h('button', { onclick: () => step(-1), 'aria-label': 'Anterior' }, '▼'), h('button', { onclick: () => step(1), 'aria-label': 'Siguiente' }, '▲')),
+      h('div', { class: 'pkn' }, extra));
+  };
+  const power = h('button', { class: 'ppad' + (s.on ? ' on' : ''), onclick: () => { s.on = !s.on; rewire(i); save(); power.classList.toggle('on', s.on); } }, 'BYPASS', h('small', {}, 'activar / saltear'));
+  const del = h('button', { class: 'ppad del', onclick: async () => {
+    const ok = await dialog({ title: 'Borrar pedalera', text: '¿Quitar Flora Pedal de este slot?', ok: 'Borrar' });
+    if (!ok) return; cfg.fx[k] = null; rewire(i); save(); renderMixFx(); if (curFxSheet) curFxSheet.close(); } }, 'BORRAR', h('small', {}, 'quitar del slot'));
+  wrap.append(
+    h('div', { class: 'ptop' }, h('div', { class: 'pled' }, String(k + 1).padStart(2, '0')),
+      h('div', { class: 'pknobs' }, kn('gain'), kn('treble'), kn('middle'), kn('bass'), kn('volume'))),
+    h('div', { class: 'pmods' },
+      module('AMP TYPE', 'amp', PED_AMPS, []),
+      module('MODULATION', 'mod', PED_MODS, [kn('depthM', 'Depth'), kn('speedM', 'Speed')]),
+      module('AMBIENCE', 'amb', PED_AMBS, [kn('depthA', 'Depth')])),
+    h('div', { class: 'pfoot' }, h('div', { class: 'plogo' }, 'Flora', h('b', {}, 'Pedal')), power, del));
+  return wrap;
+}
 function fxKnobs(i, k) {
   const cfg = mixCfg(i), s = cfg.fx[k]; if (!s) return h('div');
   const def = FXTYPES[s.type], row = h('div', { class: 'krow' });
+  if (def.skin === 'pedal') return withK('fx:' + i + ':' + k + ':' + s.type, (i === 0 ? 'Master' : cfg.name) + ' · ' + def.label, () => pedalUI(i, k, s));
   withK('fx:' + i + ':' + k + ':' + s.type, (i === 0 ? 'Master' : cfg.name) + ' · ' + def.label, () => {
     for (const [id, label, min, max, d, fmt, curve, step] of def.params)
       row.append(knob(label, { min, max, value: s.p[id], def: d, fmt, curve, step, onChange: v => { s.p[id] = v; const f = MIXN[i] && MIXN[i].fx[k]; if (f) f.inst.set(id, v); save(); } }));
@@ -2345,8 +2470,8 @@ function openFx(i, k) {
   const def = FXTYPES[s.type], row = fxKnobs(i, k);
   const body = def.skin === 'amp'
     ? h('div', { class: 'ampface' }, h('div', { class: 'amphead' }, h('small', {}, 'VALVE AMP'), h('i', {}, def.subtitle), h('span', { class: 'amplamp' })), h('div', { class: 'amppanel' }, row), h('div', { class: 'ampgrille' }, h('div', { class: 'amplogo' }, 'Flora')))
-    : h('div', { class: 'box' }, row);
-  sheet(def.label + ' · ' + (i === 0 ? 'Master' : cfg.name), body);
+    : def.skin === 'pedal' ? row : h('div', { class: 'box' }, row);
+  curFxSheet = sheet(def.label + ' · ' + (i === 0 ? 'Master' : cfg.name), body);
 }
 
 /* =============== samples (panel derecho) =============== */
