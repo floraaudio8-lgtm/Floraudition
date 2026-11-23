@@ -2483,21 +2483,19 @@ function makeIR2(size, diff, decay) {
    etapa de potencia 6V6, parlante Jensen de 12" y reverb de resorte, con el tremolo "vibrato" del canal). */
 const tubeCurve = (bias, k) => { const n = 4096, c = new Float32Array(n), off = Math.tanh(bias), nrm = 0.85 / (1 + Math.abs(off)); for (let i = 0; i < n; i++) { const x = (i / (n - 1) * 2 - 1) * 4; c[i] = (Math.tanh(k * x + bias) - off) * nrm; } return c; };
 let springIRc = null;
-function springIR() {
+function springIR() {                                    // IR corta y mono (el resorte real es mono): el ConvolverNode cuesta mucho al crearse y al sonar
   if (springIRc && springIRc.sampleRate === ctx.sampleRate) return springIRc;
-  const sr = ctx.sampleRate, len = Math.floor(sr * 2.4), b = ctx.createBuffer(2, len, sr);
-  for (let c = 0; c < 2; c++) {
-    const d = b.getChannelData(c);
-    for (let k = 0; k < 60; k++) {                       // "gotas" repetidas del resorte, cada ~33 ms
-      const t0 = k * (0.033 + c * 0.0017) + Math.random() * 0.002, a = Math.exp(-t0 / 0.8) * (k % 2 ? -1 : 1);
-      for (let j = 0, nn = Math.floor(sr * 0.012); j < nn; j++) {
-        const dt = j / sr, i = Math.floor(t0 * sr) + j; if (i >= len) break;
-        d[i] += a * Math.sin(6.2832 * (350 * dt + 0.5 * 110000 * dt * dt)) * Math.exp(-dt / 0.003);
-      }
+  const sr = ctx.sampleRate, len = Math.floor(sr * 1.0), b = ctx.createBuffer(1, len, sr), d = b.getChannelData(0);
+  for (let k = 0; k < 30; k++) {                         // "gotas" repetidas del resorte, cada ~33 ms
+    const t0 = k * 0.033 + Math.random() * 0.002, a = Math.exp(-t0 / 0.5) * (k % 2 ? -1 : 1);
+    for (let j = 0, nn = Math.floor(sr * 0.012); j < nn; j++) {
+      const dt = j / sr, i = Math.floor(t0 * sr) + j; if (i >= len) break;
+      d[i] += a * Math.sin(6.2832 * (350 * dt + 0.5 * 110000 * dt * dt)) * Math.exp(-dt / 0.003);
     }
-    let z = 0;
-    for (let i = 0; i < len; i++) { z += 0.3 * ((Math.random() * 2 - 1) - z); d[i] += z * 0.25 * Math.exp(-i / sr / 0.75); }
   }
+  let z = 0;
+  for (let i = 0; i < len; i++) { z += 0.3 * ((Math.random() * 2 - 1) - z); d[i] += z * 0.25 * Math.exp(-i / sr / 0.4); }
+  const f0 = Math.floor(len * 0.7); for (let i = f0; i < len; i++) d[i] *= 0.5 + 0.5 * Math.cos(Math.PI * (i - f0) / (len - f0));   // cierre suave
   return (springIRc = b);
 }
 
@@ -2573,7 +2571,7 @@ const FXTYPES = {
       const cab = [mk('highpass', 80, 0.75), mk('peaking', 110, 1.1, 3.5), mk('peaking', 700, 0.8, -2), mk('peaking', 2400, 0.9, 3), mk('lowpass', 5200, 0.6), mk('lowpass', 6800, 0.6)];
       const sHp = mk('highpass', 200, 0.7), sLp = mk('lowpass', 3500, 0.7), sPre = ctx.createGain(), sConv = ctx.createConvolver(), sG = ctx.createGain();
       ws1.curve = tubeCurve(0.25, 1); ws2.curve = tubeCurve(0.12, 1); ws3.curve = tubeCurve(0, 0.8);
-      ws1.oversample = ws2.oversample = ws3.oversample = '4x';
+      ws1.oversample = ws2.oversample = ws3.oversample = '2x';
       tsMk.gain.value = 2.2; pw.gain.value = 0.4; lfo.type = 'sine'; sConv.buffer = springIR(); sPre.gain.value = 0.5;
       i.connect(dry); dry.connect(o);
       i.connect(inHp); inHp.connect(pre); pre.connect(ws1); ws1.connect(cHp); cHp.connect(lp1); lp1.connect(bright); bright.connect(bass); bass.connect(mid); mid.connect(treb); treb.connect(tsMk);
