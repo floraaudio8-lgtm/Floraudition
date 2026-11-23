@@ -107,3 +107,4 @@ Pendiente, en este orden sugerido:
 - Flora Valve más liviano: reverb de resorte con IR mono de 1 s (antes 2.4 s estéreo; el ConvolverNode era lo más caro al crear y al sonar) y oversampling 2x en vez de 4x. Crear un amp pasó de ~250 ms a ~100 ms (CPU x6 simulada).
 - Piano roll: Arpegiador (botón 'Arpegio': patrón arriba/abajo/sube-baja/aleatorio, velocidad 1/16–1/4, 1–3 octavas, largo de nota); convierte cada acorde seleccionado en secuencia.
 - Mixer: envíos (+ Envío en el panel de efectos del insert; destino = inserts de número mayor, nivel por slider) y efecto Flora Sidechain (ducking: baja el insert cuando suena otro insert; fuente, umbral, reducción, release). Pendiente: sidechain real dentro del compresor, EQ/compresor fijos por canal.
+- Piano roll: grupos de notas (Agrupar / Desagrupar; tocar una nota selecciona todo el grupo y se mueve junto; borde amarillo; copiar/duplicar conservan grupos).

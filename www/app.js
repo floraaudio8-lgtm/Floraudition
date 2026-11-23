@@ -1780,7 +1780,7 @@ function openRoll(ch) {
     notesEl.innerHTML = '';
     for (const n of arr()) {
       if (n.p < LO || n.p > HI) continue;
-      notesEl.append(h('div', { class: 'rn' + (n.sl ? ' sl' : '') + (sel.has(n) ? ' sel' : ''),
+      notesEl.append(h('div', { class: 'rn' + (n.sl ? ' sl' : '') + (n.g ? ' grp' : '') + (sel.has(n) ? ' sel' : ''),
         style: `left:${n.s * COLW}px;top:${(HI - n.p) * ROWH2}px;width:${n.l * COLW - 1}px;height:${ROWH2 - 1}px;opacity:${0.45 + 0.55 * (n.v == null ? 0.8 : n.v)}` },
         (n.sl ? '↗ ' : '') + noteName(n.p)));
     }
@@ -1902,7 +1902,7 @@ function openRoll(ch) {
     if (tool === 'select') {
       if (n && c.x >= (n.s + n.l) * COLW - HANDLE) op = { type: 'resize', n };
       else if (n) {
-        if (!sel.has(n)) { sel.clear(); sel.add(n); draw(); updSel(); }
+        if (!sel.has(n)) { sel.clear(); sel.add(n); if (n.g) arr().forEach(m => { if (m.g === n.g) sel.add(m); }); draw(); updSel(); }      // un grupo se selecciona entero
         op = { type: 'move', s0: c.s, p0: c.p, ds: 0, dp: 0, lastP: 0, orig: [...sel].map(m => ({ n: m, s: m.s, p: m.p, l: m.l })) };
         preview(ch, n.p);
       } else {
@@ -2012,7 +2012,8 @@ function openRoll(ch) {
   const dup = act((ns) => {
     const a = Math.min(...ns.map(n => n.s)), b = Math.max(...ns.map(n => n.s + n.l));
     const span = Math.ceil((b - a) / snap) * snap, copies = [];
-    for (const n of ns) if (n.s + span + n.l <= MAXSTEPS) copies.push(Object.assign({}, n, { s: n.s + span }));
+    const gm = new Map(); let g0 = nextG();
+    for (const n of ns) if (n.s + span + n.l <= MAXSTEPS) { const c2 = Object.assign({}, n, { s: n.s + span }); if (c2.g) { if (!gm.has(c2.g)) gm.set(c2.g, g0++); c2.g = gm.get(c2.g); } copies.push(c2); }
     sel.clear(); copies.forEach(n => { arr().push(n); sel.add(n); });
   });
   const copy = () => { if (!sel.size) return; const ns = [...sel], a = Math.min(...ns.map(n => n.s)); clip = ns.map(n => Object.assign({}, n, { s: n.s - a })); flash('Copiado: ' + clip.length + ' notas'); };
@@ -2020,7 +2021,8 @@ function openRoll(ch) {
   const paste = () => {
     if (!clip.length) return; pushUndo();
     const a = Math.round(wrap.scrollLeft / COLW / snap) * snap; sel.clear();
-    for (const c of clip) if (a + c.s + c.l <= MAXSTEPS) { const n = Object.assign({}, c, { s: a + c.s }); arr().push(n); sel.add(n); }
+    const gm = new Map(); let g0 = nextG();
+    for (const c of clip) if (a + c.s + c.l <= MAXSTEPS) { const n = Object.assign({}, c, { s: a + c.s }); if (n.g) { if (!gm.has(n.g)) gm.set(n.g, g0++); n.g = gm.get(n.g); } arr().push(n); sel.add(n); }
     fit(); save(); updSel();
   };
   const target = (fn) => () => { const ns = sel.size ? [...sel] : arr(); if (!ns.length) return; pushUndo(); fn(ns); fit(); save(); updSel(); };
@@ -2053,6 +2055,9 @@ function openRoll(ch) {
       h('small', {}, 'Se aplica a los acordes seleccionados (o a todo el pattern si no hay selección): cada acorde se reemplaza por una secuencia de notas.'),
       h('div', { class: 'srow' }, h('button', { class: 'rchip on', onclick: () => { sh2.close(); arpApply(); } }, 'Aplicar'))));
   };
+  const nextG = () => arr().reduce((m, n) => Math.max(m, n.g || 0), 0) + 1;
+  const group = act((ns) => { if (ns.length < 2) { flash('Seleccioná al menos 2 notas para agrupar'); return; } const g = nextG(); ns.forEach(n => { n.g = g; }); flash('Grupo creado: ' + ns.length + ' notas se mueven juntas'); });
+  const ungroup = act((ns) => { ns.forEach(n => { delete n.g; }); });
   const del = act((ns) => { pat.notes[ch.id] = arr().filter(n => !sel.has(n)); sel.clear(); });
   const snapSel = h('select', { class: 'rsnap', 'aria-label': 'Snap (cuadrícula)',
     onchange: (e) => { snap = +e.target.value; len = snap; } },
@@ -2091,7 +2096,7 @@ function openRoll(ch) {
   const bChord = h('button', { class: 'rchip', 'aria-label': 'Acordes', onclick: () => { chord = (chord + 1) % CHORDS.length; bChord.textContent = CHORDS[chord][0]; bChord.classList.toggle('on', !!chord); } }, 'Acorde');
   const bUndo = h('button', { class: 'rchip', 'aria-label': 'Deshacer', onclick: undo }, '↶');
   const bRedo = h('button', { class: 'rchip', 'aria-label': 'Rehacer', onclick: redo }, '↷');
-  const selBtns = [['Todo', selectAll, false], ['Copiar', copy, true], ['Cortar', cut, true], ['Pegar', paste, false], ['Quantize', quant, false], ['Legato', legato, false], ['Invertir ↔', reverse, false], ['Voltear ↕', flip, false], ['Arpegio', arpOpen, false], ['Humanizar', humanize, false], ['Cortar ½', chop, false], ['Dup', dup, true], ['+1', shift(1), true], ['−1', shift(-1), true],
+  const selBtns = [['Todo', selectAll, false], ['Copiar', copy, true], ['Cortar', cut, true], ['Pegar', paste, false], ['Quantize', quant, false], ['Legato', legato, false], ['Invertir ↔', reverse, false], ['Voltear ↕', flip, false], ['Arpegio', arpOpen, false], ['Agrupar', group, true], ['Desagrupar', ungroup, true], ['Humanizar', humanize, false], ['Cortar ½', chop, false], ['Dup', dup, true], ['+1', shift(1), true], ['−1', shift(-1), true],
     ['+12', shift(12), true], ['−12', shift(-12), true], ['Supr', del, true]]
     .map(([t, fn, needs]) => { const b = h('button', { class: 'rchip', onclick: fn }, t); b.dataset.needs = needs ? '1' : ''; return b; });
   function updSel() {
