@@ -116,3 +116,4 @@ Pendiente, en este orden sugerido:
 - PENDIENTE: Flora Violín realista tipo SWAM (modelado físico: cuerda+arco, vibrato, legato/portamento, polifonía, dinámica, resonancia de cuerpo), sin límite de peso
 - Flora Violín: polifonía (parámetro Voces 1-4; 1 = monofónico con legato, >1 voces independientes para acordes y dobles cuerdas)
 - Flora Violín: portamento tipo SWAM (solo en notas ligadas o siempre, curva, caída de presión del arco, ataque desde abajo, suavizado mínimo sin clics)
+- Flora Violín: portamento solo en notas pegadas (pausa <40 ms); notas separadas con entrada casi sin curva

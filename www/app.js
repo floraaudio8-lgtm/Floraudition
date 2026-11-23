@@ -1254,11 +1254,11 @@ class FloraVoiceDsp {
   hz(note) { return 440 * Math.pow(2, (note - 69) / 12); }
   noteOn(note, vel) {
     this.vel = vel; this.cur = note; this.gate0 = this.gate; this.gate = true;
-    const linked = this.portaMode > 0.5 ? this.env > 0.05 : (this.gate0 || this.offT < 0.12 * this.sr) && this.env > 0.05;
+    const linked = this.portaMode > 0.5 ? this.env > 0.05 : (this.gate0 || this.offT < 0.04 * this.sr) && this.env > 0.05;
     this.gate0 = false;
     if (this.pizz < 0.5 && !this.poly && linked && !this.idle) { this.setTarget(note); return; }       // legato: se mantiene el arco y la cuerda, el dedo desliza hasta la nueva nota
     this.setTarget(note, true); this.t = 0; this.ph = 0;
-    if (this.scoop > 0.01 && this.pizz < 0.5) { this.sn = note - 1.6 * this.scoop; this.setTarget(note, false, 70); }      // portamento de ataque: entra por debajo y sube al tono
+    if (this.scoop > 0.01 && this.pizz < 0.5) { this.sn = note - 0.45 * this.scoop; this.setTarget(note, false, 35); }      // entrada apenas por debajo (muy sutil) en notas separadas
     if (this.idle) { this.nb.fill(0); this.bb.fill(0); this.lp = 0; }
     this.idle = false;
     this.chiff = 1;
