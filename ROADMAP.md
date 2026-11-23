@@ -102,3 +102,4 @@ Pendiente, en este orden sugerido:
 - Flora Compresor y Flora Limiter (visuales: curva de transferencia con punto en vivo, historial de reducción, medidores E/S/GR; arrastrar = threshold/techo). Compensan el makeup automático del compresor nativo.
 - 808 Maker (plugin generativo visual): wave seno→cuadrada, ADSR, Bouncy (pitch de +12 st a 0) y su tiempo; animación en vivo.
 - 808 Maker: modo MONO (botón, activado por defecto): cada nota corta a la anterior.
+- Flora Sampler: carga un audio por canal (archivo o del panel), recorte con asas, modo Termina al soltar / Audio completo, Resample / Stretch / Stretch Pro por nota (cache), nota base, attack/release. PENDIENTE: Flora Valve abre lento en celular (render ~150ms + make ~40ms a 1x; ver perfil).

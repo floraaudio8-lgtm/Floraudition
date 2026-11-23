@@ -86,6 +86,7 @@ const PLUGINS = {
   sf2: { label: 'SF2 Player', cls: 'sf2', desc: 'Instrumentos desde archivos .sf2 (SoundFont)' },
   osc3: { label: '3x Osc', cls: 'osc3', desc: 'Sintetizador de 3 osciladores con FM y envolvente' },
   violin: { label: 'Flora Violin', cls: 'violin', desc: 'Violín por modelado físico: arco, vibrato, legato y bend' },
+  sampler: { label: 'Flora Sampler', cls: 'sampler', desc: 'Cargá un sample y tocalo en el piano roll: gate o audio completo, resample / stretch / stretch pro' },
   b808: { label: '808 Maker', cls: 'b808', desc: 'Bajo 808 generativo: forma de onda seno→cuadrada, ADSR y pitch bouncy' }
 };
 if (S.channels.some(c => !PLUGINS[c.type])) {                 // proyectos con plugins que ya no existen
@@ -95,6 +96,7 @@ if (S.channels.some(c => !PLUGINS[c.type])) {                 // proyectos con p
 }
 const WAVES = ['sine', 'triangle', 'sawtooth', 'square', 'rsaw', 'noise'];
 function defParams(type) {
+  if (type === 'sampler') return { vol: 0.8, pan: 0, rev: 0, chor: 0, name: '', dur: 0, root: 60, play: 'gate', stretch: 'resample', start: 0, end: 1, a: 2, r: 60 };
   if (type === 'b808') return { vol: 0.8, pan: 0, rev: 0, chor: 0, wave: 0.1, a: 3, d: 700, s: 0.55, r: 280, bounce: 7, btime: 70, mono: true };
   if (type === 'violin') return violinParams();
   if (type === 'osc3') return {
@@ -448,6 +450,7 @@ function trigger(ch, note, t, dur, vel = 0.8) {
   if (ch.onNote) ch.onNote(note, t, dur);
   if (ch.type === 'violin') return playViolin(ch, note, t, dur, vel);
   if (ch.type === 'b808') return play808(ch, note, t, dur, vel);
+  if (ch.type === 'sampler') return playSampler(ch, note, t, dur, vel);
   return (ch.type === 'osc3' ? play3x(ch, note, t, dur, vel) : playSf2(ch, note, t, dur, vel)) || null;
 }
 function preview(ch, note) { initAudio(); trigger(ch, note, ctx.currentTime + 0.005, 0.4, 0.8); }
@@ -529,6 +532,7 @@ let playing = false;
 function play() {
   initAudio();
   if (playing) return;
+  S.channels.forEach(c => { if (c.type === 'sampler') spWarm(c); });
   playing = true;
   sched.next = ctx.currentTime + 0.06; sched.queue = [];
   sched.timer = setInterval(tick, 25);
@@ -1551,7 +1555,116 @@ function build808(ch) {
   setTimeout(draw, 0); new ResizeObserver(() => draw()).observe(cv);
   return root;
 }
-function buildPlug(ch) { return ch.type === 'osc3' ? build3x(ch) : ch.type === 'violin' ? buildViolin(ch) : ch.type === 'b808' ? build808(ch) : buildSf2(ch); }
+/* =============== Flora Sampler: un sample por canal, tocado desde el piano roll =============== */
+const SPL = new Map();                                              // id de canal -> { buf, peaks }
+const spKey = (ch) => 'sp' + ch.id;
+async function spLoad(ch, ab, name) {
+  const copy = ab.slice(0), e = await decodeSample(ab), p = ch.params;
+  SPL.set(ch.id, e); p.name = name; p.dur = e.buf.duration; p.start = 0; p.end = 1; ch._spc = null; ch._spp = null;
+  await idbOp('readwrite', st => st.put(copy, spKey(ch)));
+  save(); spWarm(ch);
+}
+async function spRestore(ch) {
+  try { const ab = await idbOp('readonly', st => st.get(spKey(ch))); if (ab) SPL.set(ch.id, await decodeSample(ab)); } catch (e) {}
+  if (!SPL.has(ch.id) && ch.params.name) {                             // no está en el dispositivo: se busca por nombre en la carpeta de trabajo
+    try { const it = fsFind(ch.params.name), t = it && FS().readFile(it.id);
+      if (t) { const ab = b64ToU8(t).buffer.slice(0); SPL.set(ch.id, await decodeSample(ab.slice(0))); await idbOp('readwrite', st => st.put(ab, spKey(ch))); flash('Audio recuperado: ' + ch.params.name); } } catch (e) {}
+  }
+}
+function spBuf(ch, note) {                                           // Stretch / Stretch Pro: versión del audio ya estirada para esta nota (null mientras se procesa)
+  const p = ch.params, e = SPL.get(ch.id); if (!e) return null;
+  const semis = clamp(Math.round(note - p.root), -36, 36), key = [semis, p.start, p.end, p.stretch].join('|');
+  const cache = ch._spc || (ch._spc = new Map()), hit = cache.get(semis); if (hit && hit.key === key) return hit.buf;
+  const pend = ch._spp || (ch._spp = new Set()); if (pend.has(key)) return null; pend.add(key);
+  const B = e.buf, a = Math.floor(p.start * B.length), b = Math.max(a + 64, Math.min(B.length, Math.floor(p.end * B.length)));
+  const chans = []; for (let c = 0; c < B.numberOfChannels; c++) chans.push(B.getChannelData(c).subarray(a, b));
+  stretchChans(chans, Math.pow(2, semis / 12), p.stretch === 'pro').then((out) => {
+    pend.delete(key); const buf = new AudioBuffer({ numberOfChannels: out.length, length: out[0].length, sampleRate: B.sampleRate }); out.forEach((x, c) => buf.copyToChannel(x, c));
+    cache.set(semis, { key, buf }); if (cache.size > 36) cache.delete(cache.keys().next().value);
+  }).catch(() => pend.delete(key));
+  return null;
+}
+function spWarm(ch) {                                                // pre-procesa las notas que usa el canal en los patterns
+  const p = ch.params; if (p.stretch === 'resample' || !SPL.has(ch.id)) return;
+  const used = new Set(); for (const pat of Object.values(S.patterns)) for (const n of (pat.notes && pat.notes[ch.id]) || []) used.add(n.p);
+  [...used].slice(0, 48).forEach(n => { if (Math.round(n - p.root) !== 0) spBuf(ch, n); });
+}
+function playSampler(ch, note, t, dur, vel) {
+  const e = SPL.get(ch.id); if (!e) return null;
+  const p = ch.params, out = chNodes(ch).in, semis = note - p.root, pr = Math.pow(2, semis / 12), B = e.buf;
+  let buf = B, off = p.start * B.duration, len = Math.max(0.01, (p.end - p.start) * B.duration);
+  if (p.stretch !== 'resample' && Math.round(semis) !== 0) { const pb = spBuf(ch, note); if (pb) { buf = pb; off = 0; len = pb.duration; } }   // mientras se procesa suena en modo resample
+  const src = ctx.createBufferSource(), env = ctx.createGain(), g = env.gain;
+  src.buffer = buf; src.playbackRate.value = pr;
+  const A = Math.max(0.002, (p.a || 0) / 1000), R = Math.max(0.005, (p.r || 0) / 1000), nat = len / pr;     // nat: duración real de reproducción
+  g.setValueAtTime(0, t); g.linearRampToValueAtTime(vel, t + A);
+  let tStop = t + nat + 0.05;
+  if (p.play !== 'full') {                                           // gate: el audio termina al soltar la nota
+    const tEnd = Math.min(Math.max(t + dur, t + A + 0.002), t + nat);
+    if (tEnd < t + nat - 0.001) { g.setTargetAtTime(0, tEnd, R / 3 + 0.001); tStop = tEnd + R * 2 + 0.05; }
+  }                                                                  // completo: sigue hasta el final del audio
+  src.connect(env); env.connect(out); trackVoice(src); lfoVoice(ch, src);
+  src.addEventListener('ended', () => env.disconnect());
+  src.start(t, off, len); src.stop(tStop);
+  let cur = note;
+  return { glide(n2, tg, gd) { src.playbackRate.setValueAtTime(Math.pow(2, (cur - p.root) / 12), tg); src.playbackRate.exponentialRampToValueAtTime(Math.pow(2, (n2 - p.root) / 12), tg + gd); cur = n2; } };
+}
+function buildSampler(ch) {
+  const p = ch.params, root = h('div', { class: 'plug' });
+  const cv = h('canvas', { class: 'spcv' }), info = h('div', { class: 'tag' }, '');
+  const file = h('input', { type: 'file', accept: 'audio/*', style: 'display:none' });
+  let play = null, raf = 0;
+  const paintInfo = () => { const e = SPL.get(ch.id);
+    info.textContent = e ? p.name + ' · ' + e.buf.duration.toFixed(2) + ' s · recorte ' + (p.start * e.buf.duration).toFixed(2) + '–' + (p.end * e.buf.duration).toFixed(2) + ' s' + (p.stretch !== 'resample' && ch._spp && ch._spp.size ? ' · procesando ' + ch._spp.size + '…' : '')
+      : p.name ? '⚠ No se encontró «' + p.name + '». Ponelo en tu carpeta de trabajo o cargalo de nuevo.' : 'Sin audio: tocá «Cargar audio».'; };
+  const draw = () => {
+    if (!cv.isConnected) { play = null; return; }
+    const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, W = Math.max(200, r.width || 320), H = 150;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#12161a'; c.fillRect(0, 0, W, H);
+    const e = SPL.get(ch.id);
+    c.strokeStyle = '#242c34'; c.beginPath(); c.moveTo(0, H / 2); c.lineTo(W, H / 2); c.stroke();
+    if (e) {
+      c.fillStyle = '#3fb27f'; const pk = e.peaks; pk.forEach((v, i) => { const hh = Math.max(1, v * (H - 14)); c.fillRect(i * W / pk.length, H / 2 - hh / 2, W / pk.length - 0.5, hh); });
+      c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(0, 0, p.start * W, H); c.fillRect(p.end * W, 0, W, H);
+      c.fillStyle = '#ffa534'; c.fillRect(p.start * W - 1, 0, 3, H); c.fillRect(p.end * W - 2, 0, 3, H);
+      c.beginPath(); c.arc(p.start * W + 0.5, 8, 6, 0, 7); c.arc(p.end * W - 0.5, 8, 6, 0, 7); c.fill();
+      if (play) { const tt = (performance.now() - play.t0) / 1000;
+        if (tt > play.nat) play = null; else { const x = (p.start + (tt / play.nat) * (p.end - p.start)) * W; c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); } }
+    } else { c.fillStyle = '#8a96a2'; c.font = '13px sans-serif'; c.textAlign = 'center'; c.fillText('Cargá un audio para empezar', W / 2, H / 2 - 8); }
+    paintInfo(); cancelAnimationFrame(raf); if (play) raf = requestAnimationFrame(draw);
+  };
+  ch.onNote = (note, t, dur) => { const e = SPL.get(ch.id); if (!e) return; const pr = Math.pow(2, (note - p.root) / 12), nat = Math.max(0.05, (p.end - p.start) * e.buf.duration / pr), wait = Math.max(0, (t - (ctx ? ctx.currentTime : 0)) * 1000);
+    setTimeout(() => { play = { t0: performance.now(), nat: p.play === 'full' ? nat : Math.min(nat, Math.max(0.05, dur + (p.r || 0) / 1000)) }; draw(); }, wait); };
+  let drag = null;                                                   // asas de inicio y fin del recorte
+  cv.addEventListener('pointerdown', (e) => { const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, ds = Math.abs(x - p.start) * r.width, de = Math.abs(x - p.end) * r.width;
+    if (Math.min(ds, de) > 24 || !SPL.has(ch.id)) return; drag = ds <= de ? 'start' : 'end'; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', (e) => { if (!drag) return; const r = cv.getBoundingClientRect(), x = clamp((e.clientX - r.left) / r.width, 0, 1);
+    if (drag === 'start') p.start = Math.min(x, p.end - 0.02); else p.end = Math.max(x, p.start + 0.02); draw(); });
+  const endDrag = () => { if (!drag) return; drag = null; ch._spc = null; ch._spp = null; save(); spWarm(ch); };
+  cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+  const load = async (ab, name) => { try { await spLoad(ch, ab, name); flash('Sample cargado: ' + name); } catch (er) { flash('No se pudo leer el audio: ' + name); } draw(); };
+  file.onchange = async () => { const f = file.files && file.files[0]; if (f) await load(await f.arrayBuffer(), f.name); file.value = ''; };
+  const pick = h('button', { class: 'rchip', onclick: () => file.click() }, '📂 Cargar audio');
+  const fromPanel = h('button', { class: 'rchip', onclick: () => {
+    if (!S.samples.length) return flash('No hay samples en el panel ♪');
+    const sh = sheet('Samples del panel', h('div', { class: 'plist' }, S.samples.map(sm => h('button', { class: 'pitem', onclick: async () => {
+      const ab = await idbOp('readonly', st => st.get(sm.id)); sh.close(); if (ab) load(ab.slice(0), sm.name); else flash('Ese sample no está disponible'); } }, h('b', {}, sm.name), h('small', {}, sm.dur.toFixed(2) + ' s')))));
+  } }, '♪ Del panel');
+  root.append(h('div', { class: 'box spbox' }, h('h4', {}, 'FLORA SAMPLER'), cv, info, h('div', { class: 'mxh' }, pick, fromPanel, file), h('small', { class: 'shint' }, 'Arrastrá las asas naranjas para recortar inicio y fin del audio.')));
+  const seg2 = (title, key, opts, hint, after) => { const bs = opts.map(([id, l]) => h('button', { class: 'rchip' + (p[key] === id ? ' on' : ''), onclick: () => { p[key] = id; bs.forEach((b, k) => b.classList.toggle('on', opts[k][0] === id)); ch._spc = null; ch._spp = null; save(); if (after) after(); draw(); } }, l));
+    return h('div', { class: 'box opt' }, h('h4', {}, title), h('div', { class: 'mxh' }, bs), h('small', { class: 'shint' }, hint)); };
+  root.append(seg2('AL SOLTAR LA NOTA', 'play', [['gate', 'Termina al soltar'], ['full', 'Audio completo']], 'Termina al soltar: el audio se corta (con el release) cuando termina la nota. Audio completo: suena hasta el final aunque la nota sea corta.'));
+  root.append(seg2('TIEMPO', 'stretch', [['resample', 'Resample'], ['stretch', 'Stretch'], ['pro', 'Stretch Pro']], 'Resample: el tono y la duración cambian juntos. Stretch / Stretch Pro: cambia el tono sin cambiar la duración (Pro es más fiel, pero procesa más).', () => spWarm(ch)));
+  const K = (label, key, min, max, def, fmt, curve = 1, step = 0) => knob(label, { min, max, value: p[key], def, fmt, curve, step, onChange: v => { p[key] = v; if (key === 'root') { ch._spc = null; ch._spp = null; spWarm(ch); } save(); draw(); } });
+  root.append(h('div', { class: 'box opt' }, h('h4', {}, 'NOTA Y ENVOLVENTE'), h('div', { class: 'krow' },
+    K('Nota base', 'root', 0, 131, 60, (v) => noteName(Math.round(v)), 1, 1), K('Attack', 'a', 1, 1000, 2, (v) => Math.round(v) + ' ms', 3), K('Release', 'r', 5, 3000, 60, (v) => Math.round(v) + ' ms', 3))));
+  root.append(h('div', { class: 'box opt' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
+  root.append(keyboard(ch));
+  setTimeout(draw, 0); new ResizeObserver(() => draw()).observe(cv);
+  return root;
+}
+function buildPlug(ch) { return ch.type === 'osc3' ? build3x(ch) : ch.type === 'violin' ? buildViolin(ch) : ch.type === 'b808' ? build808(ch) : ch.type === 'sampler' ? buildSampler(ch) : buildSf2(ch); }
 
 /* =============== piano roll =============== */
 const ICON_PENCIL = '<svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75L3 17.25zM20.7 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
@@ -2077,7 +2190,7 @@ function renderRack() {
 $('#rackAdd').onclick = () => {
   const mk = (type) => h('button', { class: 'pitem', onclick: () => { s.close(); openPlugin(addChannel(type)); } },
     h('b', {}, PLUGINS[type].label), h('small', {}, PLUGINS[type].desc));
-  const s = sheet('Agregar plugin', h('div', { class: 'plist' }, mk('sf2'), mk('osc3'), mk('violin'), mk('b808')));
+  const s = sheet('Agregar plugin', h('div', { class: 'plist' }, mk('sf2'), mk('osc3'), mk('violin'), mk('b808'), mk('sampler')));
 };
 
 /* =============== Mixer y Archivos (solo visual) =============== */
@@ -3177,6 +3290,7 @@ async function loadSamplesStored() {
     }
   }
   for (const sm of S.samples) await prepare(sm);
+  for (const c of S.channels) if (c.type === 'sampler') { await spRestore(c); spWarm(c); }
   renderSamples(); refreshClips();
 }
 function renderSamples() {
@@ -3357,7 +3471,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__daw = { editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__spLoad = spLoad; window.__daw = { editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {

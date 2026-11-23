@@ -650,3 +650,5 @@ button:disabled{box-shadow:none}
 .dyncv{width:100%;height:230px;border:2px solid #14181c;border-radius:8px;display:block;touch-action:none;user-select:none}
 .b8cv{width:100%;height:170px;border:2px solid #14181c;border-radius:8px;display:block}
 .b8box{background:#1d2228}
+.spcv{width:100%;height:150px;border:2px solid #14181c;border-radius:8px;display:block;touch-action:none}
+.spbox{background:#1d2228}
