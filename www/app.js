@@ -1225,7 +1225,7 @@ function openPlugin(ch) {
    la foto del violín y un punto donde cae cada nota.
    ===================================================================== */
 const FLORA_DSP = `
-class FloraViolinDsp {
+class FloraVoiceDsp {
   constructor(sr) {
     this.sr = sr;
     this.N = 4096;
@@ -1236,7 +1236,7 @@ class FloraViolinDsp {
     this.bow = 0.5; this.speed = 0.6; this.pos = 0.13; this.bright = 0.6; this.noise = 0.1;
     this.attack = 60; this.release = 150; this.vibDepth = 25; this.vibRate = 5.5; this.vibDelay = 350;
     this.mute = 0; this.room = 0.2; this.pizz = 0; this.width = 0.5; this.human = 0.5; this.glide = 80; this.body = 0.5; this.vol = 0.7; this.tune = 0;
-    this.pitch = 0; this.bend = 0; this.bendRange = 2;      // transposición (st), rueda de bend (-1..1) y su rango (st, sin límite fijo)
+    this.poly = 0; this.pitch = 0; this.bend = 0; this.bendRange = 2;      // transposición (st), rueda de bend (-1..1) y su rango (st, sin límite fijo)
     this.gate = false; this.cur = -1; this.vel = 0.8;
     this.f = 440; this.sn = 69; this.s0 = 69; this.sd = 0; this.sp = 1; this.sinc = 0; this.sa = 0; this.ov = 0; this.ovp = 0; this.env = 0; this.t = 0; this.ph = 0; this.lp = 0; this.idle = true;
     this.rand = 12345;
@@ -1254,7 +1254,7 @@ class FloraViolinDsp {
   hz(note) { return 440 * Math.pow(2, (note - 69) / 12); }
   noteOn(note, vel) {
     this.vel = vel; this.cur = note; this.gate = true;
-    if (this.pizz < 0.5 && this.env > 0.05 && !this.idle) { this.setTarget(note); return; }       // legato: se mantiene el arco y la cuerda, el dedo desliza hasta la nueva nota
+    if (this.pizz < 0.5 && !this.poly && this.env > 0.05 && !this.idle) { this.setTarget(note); return; }       // legato: se mantiene el arco y la cuerda, el dedo desliza hasta la nueva nota
     this.setTarget(note, true); this.t = 0; this.ph = 0;
     if (this.idle) { this.nb.fill(0); this.bb.fill(0); this.lp = 0; }
     this.idle = false;
@@ -1350,6 +1350,28 @@ class FloraViolinDsp {
     }
     if (!this.gate && this.env < 0.001 && peak < (pz ? 0.00008 : 0.0004) && (!pz || this.t > 0.3 * sr)) this.idle = true;   // fin de la nota: se apaga el motor
   }
+}
+class FloraViolinDsp {                               // polifonía: hasta 4 voces independientes (1 = monofónico con legato)
+  constructor(sr) { this.sr = sr; this.vs = []; this.pr = {}; this.nv = 1; this.age = []; this.tick = 0; this.last = 0; this.voice(0); }
+  voice(i) { if (!this.vs[i]) { const v = new FloraVoiceDsp(this.sr); for (const k in this.pr) v.param(k, this.pr[k]); v.poly = this.nv > 1 ? 1 : 0; this.vs[i] = v; this.age[i] = 0; } return this.vs[i]; }
+  param(id, v) {
+    if (id === 'voices') { this.nv = Math.max(1, Math.min(4, Math.round(v))); for (const x of this.vs) if (x) x.poly = this.nv > 1 ? 1 : 0; return; }
+    this.pr[id] = v; for (const x of this.vs) if (x) x.param(id, v);
+  }
+  noteOn(note, vel) {
+    let k = 0;
+    if (this.nv > 1) {
+      k = -1;
+      for (let i = 0; i < this.nv; i++) { const x = this.vs[i]; if (x && x.cur === note && x.gate) { k = i; break; } }
+      if (k < 0) for (let i = 0; i < this.nv; i++) { if (!this.vs[i] || this.vs[i].idle) { k = i; break; } }
+      if (k < 0) for (let i = 0; i < this.nv; i++) if (!this.vs[i].gate && (k < 0 || this.age[i] < this.age[k])) k = i;
+      if (k < 0) { k = 0; for (let i = 1; i < this.nv; i++) if (this.age[i] < this.age[k]) k = i; }
+    }
+    this.voice(k).noteOn(note, vel); this.age[k] = ++this.tick; this.last = k;
+  }
+  noteOff(note) { for (const x of this.vs) if (x && x.gate && x.cur === note) x.noteOff(note); }
+  slideTo(note) { this.voice(this.last).slideTo(note); }
+  process(L, R, s, e) { for (const x of this.vs) if (x) x.process(L, R, s, e); }
 }`;
 const FLORA_WORKLET = FLORA_DSP + `
 class FloraHost extends AudioWorkletProcessor {
@@ -1427,7 +1449,7 @@ const VIOLIN_PARAMS = [
   ['attack', 'Ataque', 5, 500, 60, 'ms', 2], ['release', 'Release', 20, 1000, 150, 'ms', 2], ['glide', 'Portamento', 0, 800, 120, 'ms', 2],
   ['tune', 'Afinación', -50, 50, 0, 'ct'], ['pitch', 'Pitch', -48, 48, 0, 'st', 1, 1], ['bendRange', 'Rango bend', 1, 48, 2, 'st', 1, 1],
   ['pizz', 'Pizzicato', 0, 1, 0, '', 1, 1], ['mute', 'Sordina', 0, 1, 0, '%'], ['room', 'Sala', 0, 1, 0.2, '%'], ['width', 'Estéreo', 0, 1, 0.5, '%'], ['human', 'Humanizar', 0, 1, 0.5, '%'],
-  ['vol', 'Nivel', 0, 1, 0.7, '%']
+  ['vol', 'Nivel', 0, 1, 0.7, '%'], ['voices', 'Voces', 1, 4, 1, '', 1, 1]
 ].map(([id, name, min, max, def, unit, curve = 1, step = 0]) => ({ id, name, min, max, def, unit, curve, step }));
 function violinParams() {
   const v = { bend: 0 }; VIOLIN_PARAMS.forEach(q => { v[q.id] = q.def; });
@@ -1439,6 +1461,7 @@ function violinNode(ch) {
   const node = engineMode === 'compat' ? compatNode(ch)
     : new AudioWorkletNode(ctx, 'flora-violin', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
   node.connect(chNodes(ch).in);
+  VIOLIN_PARAMS.forEach(q => { if (ch.params.v[q.id] === undefined) ch.params.v[q.id] = q.def; });
   for (const id in ch.params.v) node.port.postMessage({ t: 'param', id, v: ch.params.v[id] });
   VIO[ch.id] = node;
   return node;
@@ -1467,6 +1490,7 @@ function violinDot(note) {
 }
 function buildViolin(ch) {
   const p = ch.params, V = p.v;
+  VIOLIN_PARAMS.forEach(q => { if (V[q.id] === undefined) V[q.id] = q.def; });
   const root = h('div', { class: 'plug' });
   const post = (id, v) => { if (VIO[ch.id]) VIO[ch.id].port.postMessage({ t: 'param', id, v }); };
   const status = h('div', { class: 'sfst' });
@@ -1505,7 +1529,7 @@ function buildViolin(ch) {
   group('TIMBRE', ['bright', 'body', 'mute', 'vol']);
   group('ESPACIO', ['room', 'width', 'human', 'pizz']);
   group('VIBRATO', ['vibDepth', 'vibRate', 'vibDelay']);
-  group('NOTA', ['attack', 'release', 'glide', 'tune', 'pitch', 'bendRange']);
+  group('NOTA', ['voices', 'attack', 'release', 'glide', 'tune', 'pitch', 'bendRange']);
   root.append(h('div', { class: 'box opt' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
   root.append(keyboard(ch));
   return root;
