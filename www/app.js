@@ -1236,7 +1236,7 @@ class FloraVoiceDsp {
     this.bow = 0.5; this.speed = 0.6; this.pos = 0.13; this.bright = 0.6; this.noise = 0.1;
     this.attack = 60; this.release = 150; this.vibDepth = 25; this.vibRate = 5.5; this.vibDelay = 350;
     this.mute = 0; this.room = 0.2; this.pizz = 0; this.width = 0.5; this.human = 0.5; this.glide = 80; this.body = 0.5; this.vol = 0.7; this.tune = 0;
-    this.poly = 0; this.pitch = 0; this.bend = 0; this.bendRange = 2;      // transposición (st), rueda de bend (-1..1) y su rango (st, sin límite fijo)
+    this.portaMode = 0; this.portaCurve = 0; this.portaDip = 0.5; this.scoop = 0; this.offT = 1e9; this.poly = 0; this.pitch = 0; this.bend = 0; this.bendRange = 2;      // transposición (st), rueda de bend (-1..1) y su rango (st, sin límite fijo)
     this.gate = false; this.cur = -1; this.vel = 0.8;
     this.f = 440; this.sn = 69; this.s0 = 69; this.sd = 0; this.sp = 1; this.sinc = 0; this.sa = 0; this.ov = 0; this.ovp = 0; this.env = 0; this.t = 0; this.ph = 0; this.lp = 0; this.idle = true;
     this.rand = 12345;
@@ -1253,9 +1253,12 @@ class FloraVoiceDsp {
   param(id, v) { this[id] = v; }
   hz(note) { return 440 * Math.pow(2, (note - 69) / 12); }
   noteOn(note, vel) {
-    this.vel = vel; this.cur = note; this.gate = true;
-    if (this.pizz < 0.5 && !this.poly && this.env > 0.05 && !this.idle) { this.setTarget(note); return; }       // legato: se mantiene el arco y la cuerda, el dedo desliza hasta la nueva nota
+    this.vel = vel; this.cur = note; this.gate0 = this.gate; this.gate = true;
+    const linked = this.portaMode > 0.5 ? this.env > 0.05 : (this.gate0 || this.offT < 0.12 * this.sr) && this.env > 0.05;
+    this.gate0 = false;
+    if (this.pizz < 0.5 && !this.poly && linked && !this.idle) { this.setTarget(note); return; }       // legato: se mantiene el arco y la cuerda, el dedo desliza hasta la nueva nota
     this.setTarget(note, true); this.t = 0; this.ph = 0;
+    if (this.scoop > 0.01 && this.pizz < 0.5) { this.sn = note - 1.6 * this.scoop; this.setTarget(note, false, 70); }      // portamento de ataque: entra por debajo y sube al tono
     if (this.idle) { this.nb.fill(0); this.bb.fill(0); this.lp = 0; }
     this.idle = false;
     this.chiff = 1;
@@ -1266,12 +1269,12 @@ class FloraVoiceDsp {
       this.env = 0; this.gate = false;
     }
   }
-  noteOff(note) { if (note === this.cur) this.gate = false; }
+  noteOff(note) { if (note === this.cur) { this.gate = false; this.offT = 0; } }
   slideTo(note) { this.cur = note; this.setTarget(note); }
-  setTarget(note, instant) {                         // portamento: el dedo recorre la cuerda (lineal en semitonos, con arranque y frenado suaves)
-    if (instant || this.glide < 1) { this.sn = note; this.sp = 1; this.sa = 0; this.ov = 0; return; }
+  setTarget(note, instant, fixedMs) {                         // portamento: el dedo recorre la cuerda (lineal en semitonos, con arranque y frenado suaves)
+    if (instant) { this.sn = note; this.sp = 1; this.sa = 0; this.ov = 0; return; }
     const d = note - this.sn; if (Math.abs(d) < 0.001) return;
-    const T = this.glide * (0.6 + 0.4 * Math.min(1, Math.abs(d) / 12));      // los saltos grandes tardan un poco más
+    const T = fixedMs || (this.glide < 1 ? 12 : this.glide * (0.6 + 0.4 * Math.min(1, Math.abs(d) / 12)));      // los saltos grandes tardan un poco más
     this.s0 = this.sn; this.sd = d; this.sp = 0; this.sinc = 1 / Math.max(1, T * 0.001 * this.sr);
     this.ovs = Math.sign(d) * 14 * Math.min(1, Math.abs(d) / 3);              // pasada de afinación (cents) al llegar
   }
@@ -1296,7 +1299,7 @@ class FloraVoiceDsp {
     for (let n = s; n < e; n++) {
       if (this.sp < 1) {
         this.sp = Math.min(1, this.sp + this.sinc); const q = this.sp;
-        this.sn = this.s0 + this.sd * q * q * q * (q * (q * 6 - 15) + 10); this.sa = Math.sin(Math.PI * q);
+        const sm = q * q * q * (q * (q * 6 - 15) + 10), ea = 1 - (1 - q) * (1 - q) * (1 - q); this.sn = this.s0 + this.sd * (sm + (ea - sm) * this.portaCurve); this.sa = Math.sin(Math.PI * q);
         if (this.sp >= 1) { this.sa = 0; this.ov = this.ovs; this.ovp = 0; }
       } else if (this.ov) { this.ov *= ovDec; this.ovp += ovW; if (Math.abs(this.ov) < 0.05) this.ov = 0; }
       this.f = 440 * Math.exp((this.sn - 69) * 0.05776226504666211);
@@ -1311,8 +1314,9 @@ class FloraVoiceDsp {
       const Ltot = Math.max(8, sr / fr - comp + 0.1);
       const bD = Math.max(2, Ltot * this.pos), nD = Math.max(2, Ltot - bD);
       // envolvente del arco
+      if (!this.gate && this.offT < 1e9) this.offT++;
       if (this.gate) this.env += (1 - this.env) * kA; else this.env -= this.env * kR;
-      const slideAmp = 1 - 0.16 * this.sa;                          // el arco pierde un poco de presión mientras el dedo se mueve
+      const slideAmp = 1 - 0.32 * this.portaDip * this.sa;                          // el arco pierde un poco de presión mientras el dedo se mueve
       // línea del puente -> filtro de pérdidas -> reflexión
       const bo = this.rd(this.bb, bD), no = this.rd(this.nb, nD);
       this.lp += c * (bo - this.lp);
@@ -1449,7 +1453,8 @@ const VIOLIN_PARAMS = [
   ['attack', 'Ataque', 5, 500, 60, 'ms', 2], ['release', 'Release', 20, 1000, 150, 'ms', 2], ['glide', 'Portamento', 0, 800, 120, 'ms', 2],
   ['tune', 'Afinación', -50, 50, 0, 'ct'], ['pitch', 'Pitch', -48, 48, 0, 'st', 1, 1], ['bendRange', 'Rango bend', 1, 48, 2, 'st', 1, 1],
   ['pizz', 'Pizzicato', 0, 1, 0, '', 1, 1], ['mute', 'Sordina', 0, 1, 0, '%'], ['room', 'Sala', 0, 1, 0.2, '%'], ['width', 'Estéreo', 0, 1, 0.5, '%'], ['human', 'Humanizar', 0, 1, 0.5, '%'],
-  ['vol', 'Nivel', 0, 1, 0.7, '%'], ['voices', 'Voces', 1, 4, 1, '', 1, 1]
+  ['vol', 'Nivel', 0, 1, 0.7, '%'], ['voices', 'Voces', 1, 4, 1, '', 1, 1],
+  ['portaMode', 'Modo porta', 0, 1, 0, '', 1, 1], ['portaCurve', 'Curva', 0, 1, 0, '%'], ['portaDip', 'Caída arco', 0, 1, 0.5, '%'], ['scoop', 'Ataque desde abajo', 0, 1, 0, '%']
 ].map(([id, name, min, max, def, unit, curve = 1, step = 0]) => ({ id, name, min, max, def, unit, curve, step }));
 function violinParams() {
   const v = { bend: 0 }; VIOLIN_PARAMS.forEach(q => { v[q.id] = q.def; });
@@ -1529,7 +1534,8 @@ function buildViolin(ch) {
   group('TIMBRE', ['bright', 'body', 'mute', 'vol']);
   group('ESPACIO', ['room', 'width', 'human', 'pizz']);
   group('VIBRATO', ['vibDepth', 'vibRate', 'vibDelay']);
-  group('NOTA', ['voices', 'attack', 'release', 'glide', 'tune', 'pitch', 'bendRange']);
+  group('PORTAMENTO', ['glide', 'portaMode', 'portaCurve', 'portaDip', 'scoop']);
+  group('NOTA', ['voices', 'attack', 'release', 'tune', 'pitch', 'bendRange']);
   root.append(h('div', { class: 'box opt' }, h('h4', {}, 'CANAL'), commonKnobs(ch)));
   root.append(keyboard(ch));
   return root;
