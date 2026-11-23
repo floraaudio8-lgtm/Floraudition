@@ -2791,6 +2791,31 @@ FXTYPES.valve.make = function (P) {                      // Flora Valve: hasta 2
     },
     dispose() { slots.forEach(sl => { sl.inst && sl.inst.dispose(); [sl.in, sl.out].forEach(n => { try { n.disconnect(); } catch (e) {} }); }); try { i.disconnect(); o.disconnect(); } catch (e) {} } };
 };
+/* =============== Flora Sidechain: baja el volumen de este insert cuando suena otro (por ejemplo, el bajo al sonar el bombo) =============== */
+FXTYPES.duck = {
+  label: 'Flora Sidechain', subtitle: 'Ducking por sidechain',
+  params: [['src', 'Fuente', 0, NINS, 0, (v) => (Math.round(v) ? mixCfg(Math.round(v)).name : 'Ninguna'), 1, 1], ['thr', 'Umbral', 0, 1, 0.35, (v) => Math.round(-60 + v * 50) + ' dB', 1, 0],
+    ['amt', 'Reducción', 0, 1, 0.8, pct, 1, 0], ['rel', 'Release', 20, 800, 180, (v) => Math.round(v) + ' ms', 2, 0]],
+  make(P) {
+    const g = () => ctx.createGain(), bq = (f) => { const n = ctx.createBiquadFilter(); n.type = 'lowpass'; n.frequency.value = f; n.Q.value = 0.5; return n; };
+    const i = g(), o = g(), vca = g(), det = g(), env = ctx.createWaveShaper(), amp = g(), lpF = bq(250), lpS = bq(8), thr = ctx.createWaveShaper(), thr2 = ctx.createWaveShaper(), sum = g(), lim = ctx.createWaveShaper(), depth = g();
+    vca.gain.value = 1; env.curve = new Float32Array([1, 0, 1]); amp.gain.value = 30; lim.curve = new Float32Array([0, 0, 1]);
+    i.connect(vca); vca.connect(o);
+    det.connect(env); env.connect(amp); amp.connect(lpF); amp.connect(lpS); lpF.connect(thr); lpS.connect(thr2); thr.connect(sum); thr2.connect(sum); sum.connect(lim); lim.connect(depth); depth.connect(vca.gain);
+    const all = [i, o, vca, det, env, amp, lpF, lpS, thr, thr2, sum, lim, depth]; let key = '', tap = null;
+    const inst = { in: i, out: o,
+      retune() { const t = ctx.currentTime, src = Math.round(P.src || 0), k = String(P.thr);
+        const want = src > 0 && src <= NINS ? mixNodes(src).pan : null;                    // la fuente se toma después del fader del insert elegido
+        if (want !== tap) { try { if (tap) tap.disconnect(det); } catch (e) {} tap = want; if (tap) tap.connect(det); }
+        if (k !== key) { key = k; const lin = Math.pow(10, (-60 + clamp(P.thr, 0, 1) * 50) / 20) * 0.64 * 30, N = 4096, c = new Float32Array(N);
+          for (let q = 0; q < N; q++) { const x = (q / (N - 1)) * 2 - 1; c[q] = x <= 0 ? 0 : clamp((x - lin * 0.85) / (lin * 0.3), 0, 1); } thr.curve = c; thr2.curve = c; }
+        depth.gain.setTargetAtTime(-clamp(P.amt, 0, 1), t, 0.01);
+        lpS.frequency.setTargetAtTime(1 / (2 * Math.PI * (clamp(P.rel, 20, 800) / 1000)), t, 0.02); },
+      set(id, v) { P[id] = v; inst.retune(); },
+      dispose() { try { if (tap) tap.disconnect(det); } catch (e) {} all.forEach(n => { try { n.disconnect(); } catch (e) {} }); } };
+    inst.retune(); return inst;
+  }
+};
 /* =============== Flora EQ: ecualizador con bandas ilimitadas (toque = crear, doble toque = borrar, mantener + arrastrar vertical = Q) =============== */
 const EQ_TYPES = [['peaking', 'Campana'], ['lowshelf', 'Shelf grave'], ['highshelf', 'Shelf agudo'], ['highpass', 'Corte graves'], ['lowpass', 'Corte agudos']];
 const EQ_F0 = 20, EQ_F1 = 20000, EQ_DB = 18;
@@ -3049,6 +3074,13 @@ function applyInsert(i) {
   const anySolo = S.mixer.ins.some(x => x.solo);
   n.fader.gain.setTargetAtTime(cfg.mute || (anySolo && !cfg.solo) ? 0 : cfg.vol, t, 0.01);
   n.pan.pan.setTargetAtTime(cfg.pan, t, 0.01);
+  applySends(i);
+}
+function applySends(i) {                                  // envíos: salida post-fader del insert hacia inserts de número mayor (sin bucles)
+  if (!ctx || i === 0) return; const n = MIXN[i]; if (!n) return;
+  const cfg = mixCfg(i), snd = n.snd || (n.snd = {}), want = new Map((cfg.sends || []).filter(x => x.to > i && x.to <= NINS).map(x => [x.to, x.lvl])), t = ctx.currentTime;
+  for (const to of Object.keys(snd)) if (!want.has(+to)) { try { snd[to].disconnect(); } catch (e) {} delete snd[to]; }
+  for (const [to, lvl] of want) { let g = snd[to]; if (!g) { g = ctx.createGain(); g.gain.value = 0; n.pan.connect(g); g.connect(mixNodes(to).in); snd[to] = g; } g.gain.setTargetAtTime(lvl, t, 0.01); }
 }
 const applyAllInserts = () => { for (let i = 1; i <= NINS; i++) applyInsert(i); };
 let mixSel = 0;
@@ -3109,6 +3141,20 @@ function renderMixFx() {
     }
     box.append(row);
   });
+  if (mixSel > 0) {                                                   // envíos a otros inserts (solo hacia números mayores)
+    const sends = cfg.sends || (cfg.sends = []);
+    const hd = h('div', { class: 'mxh' }, h('b', {}, 'Envíos'));
+    const targets = []; for (let t = mixSel + 1; t <= NINS; t++) targets.push(t);
+    if (targets.length) hd.append(h('button', { class: 'rchip', onclick: () => { const free = targets.find(t => !sends.some(x => x.to === t)); if (free == null) return flash('Ya enviás a todos los inserts posibles'); sends.push({ to: free, lvl: 0.5 }); applySends(mixSel); save(); renderMixFx(); } }, '+ Envío'));
+    box.append(hd);
+    if (!sends.length) box.append(h('small', { class: 'shint' }, 'Un envío manda una copia de este insert a otro (por ejemplo, a un insert con reverb). Solo hacia inserts de número mayor.'));
+    sends.forEach((sd, q) => {
+      const sel = h('select', { class: 'insel', 'aria-label': 'Destino del envío', onchange: (e) => { sd.to = +e.target.value; applySends(mixSel); save(); renderMixFx(); } }, targets.map(t => h('option', { value: t }, mixCfg(t).name)));
+      sel.value = sd.to;
+      const lv = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: sd.lvl, class: 'sndlvl', 'aria-label': 'Nivel del envío', oninput: (e) => { sd.lvl = +e.target.value; applySends(mixSel); save(); } });
+      box.append(h('div', { class: 'slot' }, h('span', { class: 'sn' }, '→'), sel, lv, h('button', { class: 'rchip', 'aria-label': 'Quitar envío', onclick: () => { sends.splice(q, 1); applySends(mixSel); save(); renderMixFx(); } }, '✕')));
+    });
+  }
 }
 
 let curFxSheet = null;
@@ -3533,7 +3579,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} histCommit(); }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__spLoad = spLoad; window.__daw = { save, histGo, hist, histCommit, editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, get S() { return S; }, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__spLoad = spLoad; window.__daw = { applySends, mixNodes, MIXN, save, histGo, hist, histCommit, editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, get S() { return S; }, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {

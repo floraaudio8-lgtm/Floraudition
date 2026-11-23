@@ -654,3 +654,4 @@ button:disabled{box-shadow:none}
 .spbox{background:#1d2228}
 #btnUndo:disabled,#btnRedo:disabled{opacity:.35}
 @media(max-width:430px){.row2{gap:4px}.row2 .ibtn{width:32px;min-width:32px;padding:0}#patNew{padding:0 8px;font-size:12px}#patSel{min-width:70px;padding:0 4px}}
+.sndlvl{flex:1;min-width:60px}
