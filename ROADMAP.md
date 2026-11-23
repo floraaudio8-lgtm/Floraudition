@@ -113,3 +113,4 @@ Pendiente, en este orden sugerido:
 - Flora EQ: espectro en vivo detrás de la curva. Flora Limiter: ondas de entrada (gris) y salida limitada (azul), techo naranja arrastrable en escala lineal, reducción en rojo arriba.
 - Importar MIDI con automatizaciones: CC7 (volumen; CC11 si no hay 7) y CC10 (pan). Constantes -> parámetro del canal; con cambios -> automatizaciones (tramos de 16 compases, puntos filtrados) en pistas nuevas de la playlist. No importa: cambios de tempo, pitch bend, otros CC.
 - Piano roll: snap hasta 1/64 (1/64, 1/32, 1/16, 1/8, 1/4, 1/2, compás) con notas fraccionarias y grilla fina
+- PENDIENTE: Flora Violín realista tipo SWAM (modelado físico: cuerda+arco, vibrato, legato/portamento, polifonía, dinámica, resonancia de cuerpo), sin límite de peso
