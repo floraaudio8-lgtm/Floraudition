@@ -1245,7 +1245,7 @@ class FloraVoiceDsp {
     this.rv = [[1116, 0.84], [1356, 0.83], [1422, 0.82], [1617, 0.81]].map(([d, g]) => ({ b: new Float32Array(Math.round(d * sr / 44100)), i: 0, g, z: 0 }));
     this.ap = [[225, 0.5], [556, 0.5]].map(([d, g]) => ({ b: new Float32Array(Math.round(d * sr / 44100)), i: 0, g }));
     this.wd = new Float32Array(Math.round(0.011 * sr)); this.wi = 0;
-    this.res = [[275, 7, 1.0], [405, 6, 0.55], [460, 6, 0.8], [560, 5, 0.45], [700, 5, 0.6], [1100, 4, 0.5], [2600, 2.5, 0.55], [3200, 3, 0.4]].map(([fc, q, g]) => {
+    this.res = [[275, 7, 0.8], [405, 6, 0.4], [460, 6, 0.5], [560, 5, 0.45], [700, 5, 0.6], [1100, 4, 0.6], [1800, 3, 0.7], [2600, 2.5, 0.9], [3200, 3, 0.7]].map(([fc, q, g]) => {
       const w0 = 2 * Math.PI * fc / sr, al = Math.sin(w0) / (2 * q), a0 = 1 + al;
       return { b0: al / a0, b2: -al / a0, a1: -2 * Math.cos(w0) / a0, a2: (1 - al) / a0, x1: 0, x2: 0, y1: 0, y2: 0, g };
     });
@@ -1293,7 +1293,7 @@ class FloraVoiceDsp {
     const slope = 5 - 4 * this.bow, hu = this.human, sw = this.width;
     const kd = 1 - Math.exp(-1 / (0.7 * sr)), kn = 1 - Math.exp(-6.28 * 1800 / sr), kh = 1 - Math.exp(-6.28 * 150 / sr);
     const cd = Math.exp(-1 / (0.04 * sr)), pz = this.pizz > 0.5;
-    const bowV = (0.15 + 0.85 * this.speed) * (0.45 + 0.55 * this.vel);
+    const bowV = 0.2 * (0.15 + 0.85 * this.speed) * (0.45 + 0.55 * this.vel);      // velocidad baja: mantiene el movimiento de Helmholtz (sin saltos a armónicos)
     const wob = this.vibDelay * 0.001 * sr, ramp = 0.3 * sr;
     let peak = 0;
     for (let n = s; n < e; n++) {
@@ -1335,7 +1335,7 @@ class FloraVoiceDsp {
       this.nb[this.w] = bridgeRefl + nv;
       this.bb[this.w] = nutRefl + nv;
       this.w = (this.w + 1) % N;
-      let y = this.lp * 2.2, bs = 0;
+      let y = (this.lp - 0.85 * this.pl) * 7.5, bs = 0; this.pl = this.lp;      // pre-énfasis: armónicos agudos más presentes
       for (const r of this.res) {                                   // cuerpo del violín
         const o = r.b0 * y + r.b2 * r.x2 - r.a1 * r.y1 - r.a2 * r.y2;
         r.x2 = r.x1; r.x1 = y; r.y2 = r.y1; r.y1 = o; bs += o * r.g;
@@ -1343,7 +1343,7 @@ class FloraVoiceDsp {
       y = y * (1 - 0.55 * this.body) + bs * this.body * 2.2;
       this.hx += kh * (y - this.hx); y -= this.hx;                       // pasa-altos bajo la cuerda G
       this.mu += 0.25 * (y - this.mu); y += (this.mu - y) * this.mute * 0.9;   // sordina: apaga los agudos
-      y = Math.tanh(y * this.vol * (pz ? 0.5 : 0.22));               // nivel lineal; tanh solo como limitador de seguridad
+      y = Math.tanh(y * this.vol * (pz ? 0.5 : 0.4));               // nivel lineal; tanh solo como limitador de seguridad
       // sala (Schroeder) y estéreo
       let rs = 0; for (const c2 of this.rv) { const o = c2.b[c2.i]; c2.z += 0.3 * (o - c2.z); c2.b[c2.i] = y * 0.25 + c2.z * c2.g; if (++c2.i >= c2.b.length) c2.i = 0; rs += o; }
       for (const a of this.ap) { const o = a.b[a.i]; const x = rs; rs = o - a.g * x; a.b[a.i] = x + a.g * o; if (++a.i >= a.b.length) a.i = 0; }
