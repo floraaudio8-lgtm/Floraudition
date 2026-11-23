@@ -110,3 +110,4 @@ Pendiente, en este orden sugerido:
 - Piano roll: grupos de notas (Agrupar / Desagrupar; tocar una nota selecciona todo el grupo y se mueve junto; borde amarillo; copiar/duplicar conservan grupos).
 - Audio clips (samples de la playlist): selector 'Insert' en el editor del sample (✎ Editar) para mandarlos a un insert del mixer; se conserva al duplicar.
 - Flora Sidechain visual: historial de la fuente (verde), umbral arrastrable (azul), zona roja de reducción, medidores F/GR.
+- Flora EQ: espectro en vivo detrás de la curva. Flora Limiter: ondas de entrada (gris) y salida limitada (azul), techo naranja arrastrable en escala lineal, reducción en rojo arriba.

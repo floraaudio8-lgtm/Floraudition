@@ -2837,8 +2837,10 @@ FXTYPES.eq = {
   make(P) {
     if (!Array.isArray(P.bands)) P.bands = [];
     if (P.out === undefined) P.out = 0;
-    const i = ctx.createGain(), o = ctx.createGain(); let nodes = [];
+    const i = ctx.createGain(), o = ctx.createGain(), an = ctx.createAnalyser(); let nodes = [];
+    an.fftSize = 4096; an.smoothingTimeConstant = 0.82; o.connect(an); const sp = new Float32Array(an.frequencyBinCount);
     const inst = { in: i, out: o,
+      spectrum() { an.getFloatFrequencyData(sp); return { db: sp, sr: ctx.sampleRate }; },
       rebuild() {                                                      // cambia la cantidad/tipo de bandas: rearma la cadena de filtros
         try { i.disconnect(); } catch (e) {} nodes.forEach(n => { try { n.disconnect(); } catch (e) {} });
         nodes = P.bands.map(b => { const n = ctx.createBiquadFilter(); n.type = b.t || 'peaking'; return n; });
@@ -2858,7 +2860,7 @@ FXTYPES.eq = {
           n.getFrequencyResponse(freqs, m, ph); for (let z = 0; z < freqs.length; z++) out[z] += 20 * Math.log10(Math.max(m[z], 1e-6)); });
         return out; },
       set(id, v) { P[id] = v; inst.retune(); },
-      dispose() { nodes.forEach(n => { try { n.disconnect(); } catch (e) {} }); [i, o].forEach(n => { try { n.disconnect(); } catch (e) {} }); }
+      dispose() { nodes.forEach(n => { try { n.disconnect(); } catch (e) {} }); [i, o, an].forEach(n => { try { n.disconnect(); } catch (e) {} }); }
     };
     inst.rebuild(); return inst;
   }
@@ -2872,6 +2874,7 @@ function eqUI(i, k, s) {
   const fx = (f) => Math.log(f / EQ_F0) / Math.log(EQ_F1 / EQ_F0) * W, xf = (x) => EQ_F0 * Math.pow(EQ_F1 / EQ_F0, clamp(x / W, 0, 1));
   const gy = (g) => H / 2 - g / EQ_DB * (H / 2 - 10), yg = (y) => clamp((H / 2 - y) / (H / 2 - 10) * EQ_DB, -EQ_DB, EQ_DB);
   const push = (rebuild) => { const n = inst(); if (n) { rebuild ? n.rebuild() : n.retune(); } save(); draw(); };
+  let looping = false, rafE = 0;
   const draw = () => {
     const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; W = Math.max(100, r.width || 300); H = 220;
     if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
@@ -2881,14 +2884,21 @@ function eqUI(i, k, s) {
     for (const f of [30, 50, 100, 200, 500, 1000, 2000, 5000, 10000]) { const x = fx(f); c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); if ([100, 1000, 10000].includes(f)) c.fillText(f >= 1000 ? f / 1000 + 'k' : f, x + 3, H - 4); }
     for (const g of [-12, -6, 0, 6, 12]) { const y = gy(g); c.strokeStyle = g === 0 ? '#3b4650' : '#1d242b'; c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); c.fillText((g > 0 ? '+' : '') + g, 3, y - 2); }
     const n = inst(), db = n && n.response ? n.response(FR) : null;
+    const spc = n && n.spectrum ? n.spectrum() : null;
+    if (spc) {                                                          // espectro en vivo detrás de la curva
+      const bw = spc.sr / 2 / spc.db.length; c.beginPath(); c.moveTo(0, H);
+      for (let x = 0; x <= W; x += 2) { const f = xf(x), bi = Math.min(spc.db.length - 1, Math.round(f / bw)); let v = spc.db[bi]; if (!isFinite(v)) v = -120; c.lineTo(x, H - clamp((v + 100) / 80, 0, 1) * (H - 16)); }
+      c.lineTo(W, H); c.closePath(); c.fillStyle = 'rgba(111,176,255,.28)'; c.fill(); c.strokeStyle = 'rgba(140,200,255,.7)'; c.lineWidth = 1; c.stroke();
+    }
     if (db) { c.beginPath(); FR.forEach((f, q) => { const x = fx(f), y = gy(clamp(db[q], -EQ_DB, EQ_DB)); q ? c.lineTo(x, y) : c.moveTo(x, y); });
       c.strokeStyle = '#ffb347'; c.lineWidth = 2.2; c.stroke(); c.lineTo(W, gy(0)); c.lineTo(0, gy(0)); c.closePath(); c.fillStyle = 'rgba(255,179,71,.14)'; c.fill(); }
     P.bands.forEach((b, q) => { const x = fx(b.f), y = gy(b.t === 'highpass' || b.t === 'lowpass' ? 0 : b.g);
       c.beginPath(); c.arc(x, y, q === sel ? 13 : 11, 0, 7); c.fillStyle = q === sel ? '#ffb347' : '#2b3946'; c.fill(); c.lineWidth = 2; c.strokeStyle = q === sel ? '#fff' : '#ffb347'; c.stroke();
       c.fillStyle = q === sel ? '#1a1208' : '#ffd9a0'; c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(q + 1), x, y + 0.5); c.textAlign = 'left'; c.textBaseline = 'alphabetic'; });
     if (!P.bands.length) { c.fillStyle = '#8a96a2'; c.font = '13px sans-serif'; c.textAlign = 'center'; c.fillText('Tocá para crear una banda', W / 2, H / 2 - 14); c.textAlign = 'left'; }
-    paintInfo();
+    if (!looping) paintInfo();
   };
+  const frameE = () => { if (!cv.isConnected) { looping = false; return; } looping = true; draw(); looping = false; rafE = requestAnimationFrame(frameE); };
   const fmtQ = (q) => q.toFixed(q < 1 ? 2 : 1);
   const paintInfo = () => {
     info.innerHTML = '';
@@ -2931,7 +2941,7 @@ function eqUI(i, k, s) {
   const out = withK('fx:' + i + ':' + k + ':eq', 'Flora EQ', () => { const q = FXTYPES.eq.params[0];
     return knob(q[1], { min: q[2], max: q[3], value: P.out === undefined ? 0 : P.out, def: q[4], fmt: q[5], step: q[7], onChange: v => { P.out = v; const n = inst(); if (n) n.set('out', v); save(); } }); });
   wrap.append(cv, info, h('div', { class: 'krow' }, out));
-  new ResizeObserver(() => draw()).observe(cv); setTimeout(draw, 0);
+  new ResizeObserver(() => draw()).observe(cv); setTimeout(frameE, 0);
   return wrap;
 }
 /* =============== Flora Compresor y Flora Limiter (visuales) =============== */
@@ -3030,19 +3040,18 @@ function dynUI(i, k, s) {
       c.strokeStyle = '#6fb1ff'; c.lineWidth = 1.5; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(0, ty); c.lineTo(plotW, ty); c.stroke(); c.setLineDash([]);
       c.fillStyle = '#6fb1ff'; c.fillText('umbral', plotW - 44, ty - 4); c.fillStyle = '#8a96a2'; c.fillText(Math.round(P.src || 0) ? 'fuente: ' + mixCfg(Math.round(P.src)).name : '⚠ elegí una fuente (perilla Fuente)', 6, H - 14);
     } else {
-      hist.push(clamp(-m.gr, 0, 24)); if (hist.length > Math.max(60, Math.round(plotW / 2))) hist.shift();
-      c.strokeStyle = '#242c34'; c.fillStyle = '#6d7985'; c.lineWidth = 1;
-      for (let d = 0; d <= 24; d += 6) { const y = 8 + d / 24 * (H - 40); c.beginPath(); c.moveTo(0, y); c.lineTo(plotW, y); c.stroke(); c.fillText('-' + d, 3, y - 2); }
-      c.fillStyle = 'rgba(255,90,70,.85)'; hist.forEach((v, q) => { const x = plotW - (hist.length - q) * 2; c.fillRect(x, 8, 2, v / 24 * (H - 40)); });
-      c.fillStyle = '#8a96a2'; c.fillText('reducción de ganancia (dB)', 6, H - 6);
+      const hn = Math.max(60, Math.round(plotW / 2)); hist.push([m.inDb, m.outDb, clamp(-m.gr, 0, 24)]); while (hist.length > hn) hist.shift();
+      const mid = H / 2, rr = H / 2 - 12, lin = (db) => clamp(Math.pow(10, db / 20), 0, 1), X = (q) => plotW - (hist.length - q) * 2;
+      c.strokeStyle = '#242c34'; c.lineWidth = 1; c.beginPath(); c.moveTo(0, mid); c.lineTo(plotW, mid); c.stroke();
+      c.fillStyle = 'rgba(160,170,180,.35)'; hist.forEach((v, q) => { const a = lin(v[0]) * rr; c.fillRect(X(q), mid - a, 2, a * 2); });                  // gris: onda de entrada
+      c.fillStyle = '#4aa3ff'; hist.forEach((v, q) => { const a = lin(v[1]) * rr; c.fillRect(X(q), mid - a, 2, a * 2); });                                // azul: onda de salida (limitada)
+      const cl = lin(P.ceil) * rr; c.strokeStyle = '#ffb347'; c.lineWidth = 1.5; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(0, mid - cl); c.lineTo(plotW, mid - cl); c.moveTo(0, mid + cl); c.lineTo(plotW, mid + cl); c.stroke(); c.setLineDash([]);   // techo
+      c.fillStyle = 'rgba(255,90,70,.8)'; hist.forEach((v, q) => { c.fillRect(X(q), 0, 2, v[2] / 24 * 36); });                                                 // rojo (arriba): reducción
+      c.fillStyle = '#8a96a2'; c.fillText('gris: entrada · azul: salida · naranja: techo · rojo: reducción', 6, H - 4);
     }
     c.restore();
     // medidores: entrada y salida (barra fina) + reducción de ganancia
     const bar = (x, w, db, col) => { const hh = clamp((db + 60) / 60, 0, 1) * (H - 20); c.fillStyle = '#1b2127'; c.fillRect(x, 10, w, H - 20); c.fillStyle = col; c.fillRect(x, H - 10 - hh, w, hh); };
-    if (kind === 'limiter') {
-      const cy = H - 10 - clamp((P.ceil + 60) / 60, 0, 1) * (H - 20);
-      c.strokeStyle = '#6fb1ff'; c.lineWidth = 1.5; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(0, cy); c.lineTo(plotW, cy); c.stroke(); c.setLineDash([]);
-    }
     bar(plotW + 4, 5, sm.inDb, '#6fe08a'); if (kind !== 'duck') bar(plotW + 11, 5, sm.outDb, sm.outDb > -1 ? '#ff5a46' : '#4aa3ff');
     const gh = clamp(-m.gr / 24, 0, 1) * (H - 20); c.fillStyle = '#1b2127'; c.fillRect(plotW + 18, 10, 8, H - 20); c.fillStyle = '#ff7a5a'; c.fillRect(plotW + 18, 10, 8, gh);
     c.fillStyle = '#aeb8c2'; c.font = '8px sans-serif'; c.textAlign = 'center'; c.fillText(kind === 'duck' ? 'F' : 'E', plotW + 6.5, 8); if (kind !== 'duck') c.fillText('S', plotW + 13.5, 8); c.fillText('GR', plotW + 22, 8); c.textAlign = 'left';
@@ -3052,11 +3061,12 @@ function dynUI(i, k, s) {
   const setVal = (v) => { v = kind === 'duck' ? clamp(Math.round((v + 60) / 50 * 100) / 100, 0, 1) : clamp(Math.round(v * 2) / 2, q[2], q[3]); const kn = knobs[key]; if (kn && kn.setValue) kn.setValue(v, true); else { P[key] = v; const f = inst(); if (f) f.set(key, v); save(); } };
   let dragging = false;
   const fromEv = (e) => { const r = cv.getBoundingClientRect(), plotW = r.width - 34;
+    if (kind === 'limiter') return 20 * Math.log10(clamp(Math.abs(e.clientY - r.top - H / 2) / (H / 2 - 12), 0.003, 1));            // altura lineal respecto al centro de la onda
     return kind === 'comp' ? ((e.clientX - r.left - 10) / (plotW - 20)) * 60 - 60 : (1 - (e.clientY - r.top - 10) / (H - 20)) * 60 - 60; };      // limiter y sidechain: la altura marca el nivel
   cv.addEventListener('pointerdown', (e) => { dragging = true; cv.setPointerCapture(e.pointerId); setVal(fromEv(e)); });
   cv.addEventListener('pointermove', (e) => { if (dragging) setVal(fromEv(e)); });
   cv.addEventListener('pointerup', () => { dragging = false; }); cv.addEventListener('pointercancel', () => { dragging = false; });
-  wrap.append(row, h('small', { class: 'shint' }, kind === 'comp' ? 'Arrastrá sobre el gráfico para mover el threshold. Punto verde = nivel de entrada en vivo; barra roja = reducción.' : kind === 'duck' ? 'Verde: sonido del insert fuente. Línea azul: umbral (arrastrá en vertical para moverlo). Zona roja: cuánto baja este insert cuando la fuente pasa el umbral.' : 'Arrastrá en vertical sobre el gráfico para mover el techo (línea azul). El gráfico rojo muestra cuánto baja el limiter.'));
+  wrap.append(row, h('small', { class: 'shint' }, kind === 'comp' ? 'Arrastrá sobre el gráfico para mover el threshold. Punto verde = nivel de entrada en vivo; barra roja = reducción.' : kind === 'duck' ? 'Verde: sonido del insert fuente. Línea azul: umbral (arrastrá en vertical para moverlo). Zona roja: cuánto baja este insert cuando la fuente pasa el umbral.' : 'Arrastrá en vertical sobre el gráfico para mover el techo (línea naranja). Se ve la onda que entra (gris), la que sale limitada (azul) y cuánto baja el limiter (rojo arriba).'));
   setTimeout(frame, 0);
   return wrap;
 }
