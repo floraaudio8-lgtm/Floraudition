@@ -988,8 +988,8 @@ const fmtMs = (v) => Math.round(v) + ' ms';
 const fmtSf = (v) => (v < 1 ? 'SF2' : '+' + Math.round(v) + ' ms');   // 0 = valor del soundfont
 const pct = (v) => Math.round(v * 100) + '%';
 const panF = (v) => (Math.abs(v) < 0.02 ? 'C' : (v < 0 ? 'L' : 'R') + Math.round(Math.abs(v) * 100));
-function insertSelect(ch) {
-  const sel = h('select', { class: 'insel', 'aria-label': 'Insert del mixer', onchange: (e) => { ch.insert = +e.target.value; routeChannel(ch); save(); if (curPanel === 'mixer') buildMixer(); } },
+function insertSelect(ch, route = routeChannel) {             // sirve para canales y para samples (audio clips)
+  const sel = h('select', { class: 'insel', 'aria-label': 'Insert del mixer', onchange: (e) => { ch.insert = +e.target.value; route(ch); save(); if (curPanel === 'mixer') buildMixer(); } },
     h('option', { value: 0 }, 'Master (sin insert)'),
     S.mixer.ins.map((x, i) => h('option', { value: i + 1 }, x.name)));
   sel.value = String(ch.insert || 0);
@@ -3321,7 +3321,7 @@ function playSm(sm, t) {
   if (!pr || pr.key !== edKey(sm)) { prepare(sm); return; }
   const d = edOf(sm), src = ctx.createBufferSource(), g = ctx.createGain(), pn = ctx.createStereoPanner();
   src.buffer = pr.buf; src.playbackRate.value = pr.rate; g.gain.value = d.vol * 1.25; pn.pan.value = d.pan;
-  src.connect(g); g.connect(pn); pn.connect(master); liveSrc.add(src); src.onended = () => liveSrc.delete(src); src.start(t);
+  src.connect(g); g.connect(pn); pn.connect(sm.insert > 0 && sm.insert <= NINS ? mixNodes(sm.insert).in : master); liveSrc.add(src); src.onended = () => liveSrc.delete(src); src.start(t);
 }
 const liveSrc = new Set();
 function playSampleAt(buf, t) {
@@ -3505,7 +3505,7 @@ async function dupSample(sm) {
     if (ab) await idbOp('readwrite', st => st.put(ab.slice(0), id));
     SMP.set(id, e);
     const i = S.samples.findIndex(x => x.id === sm.id);
-    S.samples.splice(i + 1, 0, { id, name: sm.name.replace(/(\.\w+)?$/, ' (copia)$1'), dur: sm.dur, ed: sm.ed ? Object.assign({}, sm.ed) : undefined });
+    S.samples.splice(i + 1, 0, { id, name: sm.name.replace(/(\.\w+)?$/, ' (copia)$1'), dur: sm.dur, insert: sm.insert, ed: sm.ed ? Object.assign({}, sm.ed) : undefined });
     prepare(S.samples[i + 1]); save(); renderSamples(); flash('Sample duplicado');
   } catch (err) { flash('No se pudo duplicar'); }
 }
@@ -3529,7 +3529,7 @@ function editSample(sm) {
   const kn = (l, o, key, conv) => knob(l, Object.assign({ onChange: (v) => { d[key] = key === 'start' ? Math.min(v, d.end - 0.02) : key === 'end' ? Math.max(v, d.start + 0.02) : v; changed(true); } }, o));
   const hint = h('small', { class: 'shint' }, 'Resample: el tiempo y el tono cambian juntos. Stretch / Stretch Pro: cambian el tiempo sin tocar el tono (Pro es más fiel).');
   draw(); st.textContent = 'Duración: ' + effDur(sm).toFixed(2) + ' s';
-  sheet('Editar · ' + sm.name, h('div', { class: 'box' }, cv, st, h('div', { class: 'mxh' }, mb), hint,
+  sheet('Editar · ' + sm.name, h('div', { class: 'box' }, cv, st, h('div', { class: 'mxh' }, mb), hint, insertSelect(sm, () => {}),
     h('div', { class: 'krow' },
       kn('Volumen', { min: 0, max: 1, value: d.vol, def: 0.8, fmt: pct }, 'vol'), kn('Pan', { min: -1, max: 1, value: d.pan, def: 0, fmt: panF }, 'pan'),
       kn('Pitch', { min: -24, max: 24, value: d.pitch, def: 0, fmt: (v) => (v > 0 ? '+' : '') + Math.round(v) + ' st', step: 1 }, 'pitch'),
@@ -3584,7 +3584,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} histCommit(); }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__spLoad = spLoad; window.__daw = { applySends, mixNodes, MIXN, save, histGo, hist, histCommit, editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, get S() { return S; }, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__spLoad = spLoad; window.__addSample = addSample; window.__playSm = playSm; window.__daw = { applySends, mixNodes, MIXN, save, histGo, hist, histCommit, editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, get S() { return S; }, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {
