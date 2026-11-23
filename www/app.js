@@ -3801,7 +3801,7 @@ function parseMidi(u8) {
       if (st & 128) { rs = st; p++; } st = rs; const k = st & 0xF0, ch = st & 15;
       if (k === 0xC0 || k === 0xD0) { const a = u8[p++]; if (k === 0xC0) { prog[ch] = a; const ins = [...insts.values()].find(x => x.track === t && x.ch === ch); if (ins && !ins.progSet && !ins.notes.length) { ins.prog = a; ins.progSet = true; } } continue; }
       const a = u8[p], b = u8[p + 1]; p += 2;
-      if (k === 0xB0) { if (a === 0) bank[ch] = b; continue; }
+      if (k === 0xB0) { if (a === 0) bank[ch] = b; else if (a === 7 || a === 10 || a === 11) { const ins = get(ch); (ins['cc' + a] || (ins['cc' + a] = [])).push({ t: tick, v: b }); } continue; }   // volumen, pan y expresión se vuelven automatizaciones
       if (k === 0x90 && b > 0) { const key = ch + ':' + a; if (open.has(key)) { const o = open.get(key); o.d = tick - o.t; } const ins = get(ch);
         if (!ins.notes.length) { ins.bank = bank[ch] || 0; if (!ins.progSet && prog[ch] != null) { ins.prog = prog[ch]; ins.progSet = true; } } if (!ins.tname) ins.tname = tname;
         const n = { t: tick, d: 0, p: a, v: b / 127 }; ins.notes.push(n); open.set(key, n); }
@@ -3834,7 +3834,33 @@ async function importMidi(u8, fname) {
     }
     st.patterns[pid] = { name: nm, notes: { [id]: arr } };
     st.playlist[i][0] = pid;
+    ins._ch = ch;
   });
+  // CC de volumen (7, o expresión 11 si no hay 7) y pan (10): constantes -> parámetro del canal; con cambios -> automatizaciones en pistas nuevas
+  const barT = stepT * STEPS, songBars = Math.min(MAXBARS, Math.max(1, Math.ceil(Math.max(0, ...m.insts.map(x => Math.max(0, ...x.notes.map(n => n.t + n.d)))) / barT))), SEG = 16;
+  let nAuto = 0, aTrack = m.insts.length;
+  const lanes = [];
+  for (const ins of m.insts) {
+    if (ins.cc7 || ins.cc11) lanes.push([ins, 'Vol', 'Volumen', (ins.cc7 || ins.cc11).slice().sort((a, b) => a.t - b.t)]);
+    if (ins.cc10) lanes.push([ins, 'Pan', 'Pan', ins.cc10.slice().sort((a, b) => a.t - b.t)]);
+  }
+  for (const [ins, key, lab, ev] of lanes) {
+    const ch = ins._ch, toU = (v) => v / 127;
+    if (ev.every(e => e.v === ev[0].v)) { if (key === 'Vol') ch.params.vol = Math.round(toU(ev[0].v) * 100) / 100; else ch.params.pan = Math.round((toU(ev[0].v) * 2 - 1) * 100) / 100; continue; }
+    const row = aTrack++;
+    while (st.playlist.length <= row) st.playlist.push(Array(BARS).fill(0));
+    for (let b0 = 0; b0 < songBars; b0 += SEG) {
+      const len = Math.min(SEG, songBars - b0), t0 = b0 * barT, t1 = (b0 + len) * barT;
+      let cur = ev.filter(e => e.t <= t0).pop(); const first = cur ? cur.v : ev[0].v;
+      const inSeg = ev.filter(e => e.t > t0 && e.t < t1);
+      if (!inSeg.length && b0 > 0) continue;                     // un tramo sin cambios conserva el valor del anterior: no necesita clip
+      const pts = [[0, toU(first)]]; let last = toU(first);
+      for (const e of inSeg) { const u = toU(e.v); if (Math.abs(u - last) < 0.008) continue; pts.push([clamp((e.t - t0) / (t1 - t0), 0.001, 0.999), u]); last = u; }
+      pts.push([1, last]);
+      if (pts.length <= 2 && Math.abs(pts[0][1] - pts[1][1]) < 1e-6 && b0 > 0) continue;
+      const aid = st.nextAuto++; st.autos.push({ id: aid, pid: 'ch' + ch.id + ':' + key, label: ch.name + ' · ' + lab, len, pts }); st.clips.push({ aid, t: row, b: b0 }); nAuto++;
+    }
+  }
   st.cur = +Object.keys(st.patterns)[0]; st.mode = 'song';
   S = st; saveNow();
   if (cut) flash('Se recortó lo que pasaba de ' + MAXBARS + ' compases');
