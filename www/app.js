@@ -2030,6 +2030,29 @@ function openRoll(ch) {
   const flip = target((ns) => { const a = Math.min(...ns.map(n => n.p)), b = Math.max(...ns.map(n => n.p)); ns.forEach(n => { n.p = a + b - n.p; }); });
   const humanize = target((ns) => ns.forEach(n => { n.v = clamp((n.v == null ? 0.8 : n.v) + (Math.random() - 0.5) * 0.3, 0.1, 1); }));
   const chop = target((ns) => { ns.slice().forEach(n => { if (n.l >= 2 * snap) { const h2 = Math.floor(n.l / 2 / snap) * snap || snap; const b = Object.assign({}, n, { s: n.s + h2, l: n.l - h2 }); n.l = h2; arr().push(b); if (sel.has(n)) sel.add(b); } }); });
+  const ARP = { pat: [['up', 'Arriba'], ['down', 'Abajo'], ['ud', 'Sube y baja'], ['rnd', 'Aleatorio']], rate: [[1, '1/16'], [2, '1/8'], [4, '1/4']] };
+  const arpApply = target((ns) => {                                   // convierte cada acorde (notas que empiezan juntas) en una secuencia arpegiada
+    const A = Object.assign({ pat: 'up', rate: 1, oct: 1, gate: 0.9 }, S.ui.arp || {}), groups = new Map();
+    for (const n of ns) { const k = n.s + ':' + n.l; (groups.get(k) || groups.set(k, []).get(k)).push(n); }
+    let made = 0;
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      const base = g.map(n => n.p).sort((a, b) => a - b), pitches = []; for (let o = 0; o < A.oct; o++) base.forEach(x => pitches.push(x + 12 * o));
+      let seq = pitches.slice(); if (A.pat === 'down') seq.reverse(); else if (A.pat === 'ud') seq = pitches.concat(pitches.slice(1, -1).reverse());
+      const s0 = g[0].s, L = g[0].l, vel = g[0].v, cnt = Math.max(1, Math.floor(L / A.rate)), nl = Math.max(1, Math.round(A.rate * A.gate));
+      pat.notes[ch.id] = arr().filter(n => !g.includes(n)); g.forEach(n => sel.delete(n));
+      for (let k = 0; k < cnt; k++) { const pp = A.pat === 'rnd' ? pitches[Math.floor(Math.random() * pitches.length)] : seq[k % seq.length]; const nn = { s: s0 + k * A.rate, p: pp, l: nl, v: vel }; arr().push(nn); sel.add(nn); }
+      made++;
+    }
+    if (!made) flash('Seleccioná un acorde: notas que empiecen juntas (usá el botón Acorde para ponerlos)');
+  });
+  const arpOpen = () => {
+    const A = S.ui.arp = Object.assign({ pat: 'up', rate: 1, oct: 1, gate: 0.9 }, S.ui.arp || {});
+    const grp = (title, key, opts) => { const bs = opts.map(([v, t]) => h('button', { class: 'rchip' + (A[key] === v ? ' on' : ''), onclick: () => { A[key] = v; bs.forEach((b, k) => b.classList.toggle('on', opts[k][0] === v)); save(); } }, t)); return [h('small', {}, title), h('div', { class: 'srow' }, bs)]; };
+    const sh2 = sheet('Arpegiador', h('div', { class: 'scalebox' }, ...grp('Patrón', 'pat', ARP.pat), ...grp('Velocidad', 'rate', ARP.rate), ...grp('Octavas', 'oct', [[1, '1'], [2, '2'], [3, '3']]), ...grp('Largo de cada nota', 'gate', [[0.5, 'Corto'], [0.9, 'Normal'], [1, 'Legato']]),
+      h('small', {}, 'Se aplica a los acordes seleccionados (o a todo el pattern si no hay selección): cada acorde se reemplaza por una secuencia de notas.'),
+      h('div', { class: 'srow' }, h('button', { class: 'rchip on', onclick: () => { sh2.close(); arpApply(); } }, 'Aplicar'))));
+  };
   const del = act((ns) => { pat.notes[ch.id] = arr().filter(n => !sel.has(n)); sel.clear(); });
   const snapSel = h('select', { class: 'rsnap', 'aria-label': 'Snap (cuadrícula)',
     onchange: (e) => { snap = +e.target.value; len = snap; } },
@@ -2068,7 +2091,7 @@ function openRoll(ch) {
   const bChord = h('button', { class: 'rchip', 'aria-label': 'Acordes', onclick: () => { chord = (chord + 1) % CHORDS.length; bChord.textContent = CHORDS[chord][0]; bChord.classList.toggle('on', !!chord); } }, 'Acorde');
   const bUndo = h('button', { class: 'rchip', 'aria-label': 'Deshacer', onclick: undo }, '↶');
   const bRedo = h('button', { class: 'rchip', 'aria-label': 'Rehacer', onclick: redo }, '↷');
-  const selBtns = [['Todo', selectAll, false], ['Copiar', copy, true], ['Cortar', cut, true], ['Pegar', paste, false], ['Quantize', quant, false], ['Legato', legato, false], ['Invertir ↔', reverse, false], ['Voltear ↕', flip, false], ['Humanizar', humanize, false], ['Cortar ½', chop, false], ['Dup', dup, true], ['+1', shift(1), true], ['−1', shift(-1), true],
+  const selBtns = [['Todo', selectAll, false], ['Copiar', copy, true], ['Cortar', cut, true], ['Pegar', paste, false], ['Quantize', quant, false], ['Legato', legato, false], ['Invertir ↔', reverse, false], ['Voltear ↕', flip, false], ['Arpegio', arpOpen, false], ['Humanizar', humanize, false], ['Cortar ½', chop, false], ['Dup', dup, true], ['+1', shift(1), true], ['−1', shift(-1), true],
     ['+12', shift(12), true], ['−12', shift(-12), true], ['Supr', del, true]]
     .map(([t, fn, needs]) => { const b = h('button', { class: 'rchip', onclick: fn }, t); b.dataset.needs = needs ? '1' : ''; return b; });
   function updSel() {

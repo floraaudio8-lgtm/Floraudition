@@ -105,3 +105,4 @@ Pendiente, en este orden sugerido:
 - Flora Sampler: carga un audio por canal (archivo o del panel), recorte con asas, modo Termina al soltar / Audio completo, Resample / Stretch / Stretch Pro por nota (cache), nota base, attack/release. 
 - Deshacer/Rehacer global (botones ↶ ↷ en la barra superior, Ctrl+Z / Ctrl+Y): instantáneas del proyecto (80 pasos), agrupadas por el guardado diferido; no incluye ajustes de pantalla ni audio cargado.
 - Flora Valve más liviano: reverb de resorte con IR mono de 1 s (antes 2.4 s estéreo; el ConvolverNode era lo más caro al crear y al sonar) y oversampling 2x en vez de 4x. Crear un amp pasó de ~250 ms a ~100 ms (CPU x6 simulada).
+- Piano roll: Arpegiador (botón 'Arpegio': patrón arriba/abajo/sube-baja/aleatorio, velocidad 1/16–1/4, 1–3 octavas, largo de nota); convierte cada acorde seleccionado en secuencia.
