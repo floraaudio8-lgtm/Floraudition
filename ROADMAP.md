@@ -103,3 +103,4 @@ Pendiente, en este orden sugerido:
 - 808 Maker (plugin generativo visual): wave seno→cuadrada, ADSR, Bouncy (pitch de +12 st a 0) y su tiempo; animación en vivo.
 - 808 Maker: modo MONO (botón, activado por defecto): cada nota corta a la anterior.
 - Flora Sampler: carga un audio por canal (archivo o del panel), recorte con asas, modo Termina al soltar / Audio completo, Resample / Stretch / Stretch Pro por nota (cache), nota base, attack/release. PENDIENTE: Flora Valve abre lento en celular (render ~150ms + make ~40ms a 1x; ver perfil).
+- Deshacer/Rehacer global (botones ↶ ↷ en la barra superior, Ctrl+Z / Ctrl+Y): instantáneas del proyecto (80 pasos), agrupadas por el guardado diferido; no incluye ajustes de pantalla ni audio cargado.

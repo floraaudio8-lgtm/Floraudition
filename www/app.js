@@ -65,11 +65,49 @@ S.channels.forEach(c => {
 });
 let saveT;
 const usedTracks = () => { let m = 0; S.playlist.forEach((r, t) => { if (r.some(Boolean)) m = t + 1; }); (S.clips || []).forEach(c => { m = Math.max(m, c.t + 1); }); return m; };
-const stateJson = () => JSON.stringify(Object.assign({}, S, { playlist: S.playlist.slice(0, Math.max(TRACKS, usedTracks())).map(r => { let n = r.length; while (n > 0 && !r[n - 1]) n--; return r.slice(0, n); }) }));   // sin ceros finales: la playlist tiene 1000 compases
+const stateJson = (noUi) => JSON.stringify(Object.assign({}, S, noUi ? { ui: 0 } : {}, { playlist: S.playlist.slice(0, Math.max(TRACKS, usedTracks())).map(r => { let n = r.length; while (n > 0 && !r[n - 1]) n--; return r.slice(0, n); }) }));   // sin ceros finales: la playlist tiene 1000 compases
 const padPlaylist = () => { for (const r of S.playlist) while (r.length < BARS) r.push(0); };
 function save() {
   clearTimeout(saveT);
-  saveT = setTimeout(() => { try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }, 400);
+  saveT = setTimeout(() => { try { localStorage.setItem(KEY, stateJson()); } catch (e) {} histCommit(); }, 400);
+}
+/* ---- deshacer / rehacer global: instantáneas del proyecto (sin la configuración de pantalla) ---- */
+const hist = { u: [], r: [], cur: null, busy: false }, HMAX = 80;
+function histBtns() {
+  const u = $('#btnUndo'), r = $('#btnRedo'); if (u) u.disabled = !hist.u.length; if (r) r.disabled = !hist.r.length;
+}
+function histCommit() {                                   // si el proyecto cambió desde la última instantánea, la anterior pasa a la pila de deshacer
+  if (hist.busy) return;
+  const k = stateJson(true);
+  if (hist.cur === null) { hist.cur = k; histBtns(); return; }
+  if (k === hist.cur) return;
+  hist.u.push(hist.cur); if (hist.u.length > HMAX) hist.u.shift();
+  hist.cur = k; hist.r.length = 0; histBtns();
+}
+function histGo(dir) {
+  clearTimeout(saveT); histCommit();                      // incluye lo último que se hizo, aunque el guardado diferido todavía no corrió
+  const from = dir < 0 ? hist.u : hist.r, to = dir < 0 ? hist.r : hist.u;
+  if (!from.length) { flash(dir < 0 ? 'No hay nada para deshacer' : 'No hay nada para rehacer'); return; }
+  to.push(hist.cur); hist.cur = from.pop();
+  hist.busy = true; try { applySnap(hist.cur); } finally { hist.busy = false; }
+  try { localStorage.setItem(KEY, stateJson()); } catch (e) {}
+  histBtns(); flash(dir < 0 ? 'Deshacer' : 'Rehacer');
+}
+function applySnap(snap) {
+  [...stack].forEach(a => a.close());                     // los paneles abiertos apuntan a datos viejos
+  const ui = S.ui; S = Object.assign(defaultState(), JSON.parse(snap), { ui });
+  if (ctx) {
+    S.channels.forEach(c => { try { routeChannel(c); applyChannel(c); const v = VIO[c.id]; if (v && c.params.v) for (const id in c.params.v) v.port.postMessage({ t: 'param', id, v: c.params.v[id] }); } catch (e) {} });
+    for (let i = 0; i <= NINS; i++) {                     // los efectos guardan referencia a sus parámetros: se rearman con los nuevos
+      const n = MIXN[i]; if (n) n.fx.forEach((f, k) => { if (f) { try { f.inst.dispose(); } catch (e) {} n.fx[k] = null; } });
+      if (n || mixCfg(i).fx.some(Boolean)) rewire(i); else applyInsert(i);
+    }
+  }
+  renderPatSel(); buildPlaylist(); refreshClips(); setBpm(S.bpm); paintMode(); renderRack(); renderSamples();
+  if (curPanel === 'mixer') buildMixer(); if (curPanel === 'files') renderFiles();
+  for (const sm of S.samples) { if (SMP.has(sm.id)) prepare(sm); }
+  if (S.samples.some(sm => !SMP.has(sm.id))) loadSamplesStored();
+  S.channels.forEach(c => { if (c.type === 'sf2' && !SF.get(c.id)) restoreSf(c).catch(() => {}); if (c.type === 'sampler' && !SPL.has(c.id)) spRestore(c); });
 }
 
 const MAXBARS = 128;                       // tope práctico de compases por pattern
@@ -3467,11 +3505,14 @@ touchNav($('#playlist'), {
 });
 renderPatSel(); renderRack(); setBpm(S.bpm); paintMode(); syncTransport(); applyTop();
 restoreSfAll();
+histCommit();
+$('#btnUndo').onclick = () => histGo(-1); $('#btnRedo').onclick = () => histGo(1);
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !/INPUT|TEXTAREA|SELECT/.test((e.target || {}).tagName || '')) { const k = e.key.toLowerCase(); if (k === 'z') { e.preventDefault(); histGo(e.shiftKey ? 1 : -1); } else if (k === 'y') { e.preventDefault(); histGo(1); } } });
 requestAnimationFrame(frame);
-function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} }
+function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} histCommit(); }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__spLoad = spLoad; window.__daw = { editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, S, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__spLoad = spLoad; window.__daw = { save, histGo, hist, histCommit, editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, get S() { return S; }, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {

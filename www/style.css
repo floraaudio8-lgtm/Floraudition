@@ -652,3 +652,5 @@ button:disabled{box-shadow:none}
 .b8box{background:#1d2228}
 .spcv{width:100%;height:150px;border:2px solid #14181c;border-radius:8px;display:block;touch-action:none}
 .spbox{background:#1d2228}
+#btnUndo:disabled,#btnRedo:disabled{opacity:.35}
+@media(max-width:430px){.row2{gap:4px}.row2 .ibtn{width:32px;min-width:32px;padding:0}#patNew{padding:0 8px;font-size:12px}#patSel{min-width:70px;padding:0 4px}}
