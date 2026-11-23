@@ -109,3 +109,4 @@ Pendiente, en este orden sugerido:
 - Mixer: envíos (+ Envío en el panel de efectos del insert; destino = inserts de número mayor, nivel por slider) y efecto Flora Sidechain (ducking: baja el insert cuando suena otro insert; fuente, umbral, reducción, release). Pendiente: sidechain real dentro del compresor, EQ/compresor fijos por canal.
 - Piano roll: grupos de notas (Agrupar / Desagrupar; tocar una nota selecciona todo el grupo y se mueve junto; borde amarillo; copiar/duplicar conservan grupos).
 - Audio clips (samples de la playlist): selector 'Insert' en el editor del sample (✎ Editar) para mandarlos a un insert del mixer; se conserva al duplicar.
+- Flora Sidechain visual: historial de la fuente (verde), umbral arrastrable (azul), zona roja de reducción, medidores F/GR.
