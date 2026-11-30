@@ -118,3 +118,4 @@ Pendiente, en este orden sugerido:
 - Flora Violín: portamento tipo SWAM (solo en notas ligadas o siempre, curva, caída de presión del arco, ataque desde abajo, suavizado mínimo sin clics)
 - Flora Violín: portamento solo en notas pegadas (pausa <40 ms); notas separadas con entrada casi sin curva
 - Flora Violín: corregidos saltos de octava (velocidad de arco menor, 0 fallos en 410 pruebas) y timbre más brillante (pre-énfasis y resonancias del puente)
+- Exportación rápida: render offline (OfflineAudioContext) con violín, automatizaciones, inserts y samples; opción 'Tiempo real' y fallback automático

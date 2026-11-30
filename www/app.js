@@ -221,6 +221,12 @@ function initAudio() {
   if (ctx) { if (ctx.state !== 'running') ctx.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext;
   ctx = new AC({ latencyHint: 'interactive' });
+  buildGraph();
+  ctx.resume();
+  initWorklet();
+  rewire(0);
+}
+function buildGraph() {                                   // cadena maestra sobre el contexto actual (en vivo o de render rápido)
   master = ctx.createGain(); master.gain.value = 0.85;
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -8; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
@@ -238,9 +244,6 @@ function initAudio() {
   lfo.connect(lg); lg.connect(dl.delayTime); lfo.start();
   const chOut = ctx.createGain(); chOut.gain.value = 0.7;
   chorIn.connect(dl); dl.connect(chOut); chOut.connect(master);
-  ctx.resume();
-  initWorklet();
-  rewire(0);
 }
 
 /* ---- LFO por canal: modula tono (cents), pan y volumen; forma, velocidad libre o sincronizada al tempo ---- */
@@ -3643,7 +3646,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} histCommit(); }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__spLoad = spLoad; window.__addSample = addSample; window.__playSm = playSm; window.__daw = { applySends, mixNodes, MIXN, save, histGo, hist, histCommit, editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, get S() { return S; }, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__spLoad = spLoad; window.__addSample = addSample; window.__playSm = playSm; window.__daw = { get KREG() { return KREG; }, renderOffline, get masterComp() { return masterComp; }, applySends, mixNodes, MIXN, save, histGo, hist, histCommit, editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, get S() { return S; }, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {
@@ -3653,7 +3656,7 @@ function projectFileName() {
 
 /* =============== exportar audio (WAV / MP3 / OGG / FLAC) =============== */
 let exporting = false;
-const EXP_DEF = { fmt: 0, range: 0, sr: 0, wavBits: 16, flacBits: 16, mp3: 192, ogg: 160, tail: 2 };
+const EXP_DEF = { rt: 0, fmt: 0, range: 0, sr: 0, wavBits: 16, flacBits: 16, mp3: 192, ogg: 160, tail: 2 };
 function exportDialog() {
   if (exporting) return;
   const o = Object.assign({}, EXP_DEF, S.ui.exp || {}), FMTS = ['wav', 'mp3', 'ogg', 'flac'];
@@ -3664,6 +3667,7 @@ function exportDialog() {
   const draw = () => {
     opts.innerHTML = '';
     const f = FMTS[o.fmt];
+    opts.append(row('Render', seg(['Rápido', 'Tiempo real'], o.rt ? 1 : 0, (i) => { o.rt = i; })));
     opts.append(row('Rango', seg(['Canción (playlist)', 'Pattern actual'], o.range, (i) => { o.range = i; })));
     opts.append(row('Frecuencia', choice([0, 44100, 48000], o.sr, 'sr', v => v ? (v / 1000) + ' kHz' : 'Auto')));
     if (f === 'wav') opts.append(row('Profundidad', choice([16, 24, 32], o.wavBits, 'wavBits', v => v === 32 ? '32 float' : v + ' bit')));
@@ -3678,10 +3682,99 @@ function exportDialog() {
     h('b', {}, 'Exportar audio'),
     h('div', { class: 'xfmts' }, seg(['WAV', 'MP3', 'OGG', 'FLAC'], o.fmt, (i) => { o.fmt = i; draw(); })),
     opts, row('Nombre', nameIn),
-    h('p', { class: 'xnote' }, 'Se renderiza en tiempo real: tarda lo que dura la canción. No toques la reproducción mientras exporta.'),
+    h('p', { class: 'xnote' }, 'Rápido: se renderiza sin esperar la duración de la canción. Si falla, se usa tiempo real automáticamente (tarda lo que dura la canción).'),
     h('div', { class: 'dact' }, h('button', { onclick: close }, 'Cancelar'),
       h('button', { class: 'ok', onclick: () => { S.ui.exp = o; save(); close(); runExport(o, (nameIn.value || 'Exportación').replace(/[\\/:*?"<>|]+/g, '').trim() || 'Exportación'); } }, 'Exportar'))));
   $('#overlay').append(bg);
+}
+/* Render rápido: el mismo motor y los mismos canales sobre un OfflineAudioContext (mucho más rápido que el tiempo real).
+   Se intercambian temporalmente el contexto y las cachés de nodos; al terminar se restauran. */
+async function renderOffline(o, totalBars, setP, isCanceled) {
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!OAC) throw new Error('sin OfflineAudioContext');
+  // 1) audio que se procesa de forma asíncrona: se espera antes de empezar
+  for (const c of S.clips || []) if (c.sid != null) { const sm = S.samples.find(x => x.id === c.sid); if (sm) await prepare(sm); }
+  S.channels.forEach(c => { if (c.type === 'sampler') spWarm(c); });
+  for (let w = 0; w < 600 && S.channels.some(c => c._spp && c._spp.size); w++) await new Promise(r => setTimeout(r, 100));
+  const sd = stepDur(), barDur = STEPS * sd, dur = totalBars * barDur, need = dur + o.tail;
+  const sr = o.sr || ctx.sampleRate, frames = Math.max(128, Math.ceil(need * sr));
+  const keep = { ctx, master, masterComp, analyser, revIn, chorIn, voices, engineP, workletReady, engineMode, engineWhy, workletErr };
+  const stash = (obj) => { const c = Object.assign({}, obj); for (const k in obj) delete obj[k]; return c; };
+  const unstash = (obj, c) => { for (const k in obj) delete obj[k]; Object.assign(obj, c); };
+  const sCH = stash(CH), sMIX = stash(MIXN), sVIO = stash(VIO), sPWC = stash(PWC), sB8 = stash(B8C), sFx = [...fxLive], sKR = [...KREG], sWarm = [...warmed];
+  fxLive.clear(); KREG.clear(); warmed.clear();
+  const sOn = S.channels.map(c => c.onNote); S.channels.forEach(c => { c.onNote = null; });
+  const wasExp = exporting; exporting = true;
+  try {
+    ctx = new OAC({ numberOfChannels: 2, length: frames, sampleRate: sr });
+    buildGraph(); voices = 0;
+    rewire(0);
+    // violín: el DSP se calcula en el hilo principal por tramos y se reproduce como buffers (no depende de AudioWorklet)
+    let nowT = 0; const vio = [];
+    S.channels.filter(c => c.type === 'violin').forEach(ch => {
+      VIOLIN_PARAMS.forEach(q => { if (ch.params.v[q.id] === undefined) ch.params.v[q.id] = q.def; });
+      const dsp = new (dspClass())(sr), out = ctx.createGain(); out.connect(chNodes(ch).in);
+      for (const id in ch.params.v) dsp.param(id, ch.params.v[id]);
+      const st = { dsp, out, ev: [], pos: 0 };
+      st.port = { postMessage: (m) => { st.ev.push(m.t === 'param' ? Object.assign({ time: nowT }, m) : m); } };
+      VIO[ch.id] = st; vio.push(st);
+    });
+    const renderVio = (tEnd) => {
+      const end = Math.min(frames, Math.floor(tEnd * sr));
+      for (const st of vio) {
+        const n = end - st.pos; if (n <= 0) continue;
+        const L = new Float32Array(n), R = new Float32Array(n);
+        st.ev.sort((a, b) => a.time - b.time);
+        let pos = 0;
+        while (pos < n) {
+          let next = n;
+          while (st.ev.length) {
+            const off = Math.round(st.ev[0].time * sr) - st.pos;
+            if (off <= pos) { const m = st.ev.shift(); if (m.t === 'param') st.dsp.param(m.id, m.v); else if (m.t === 'on') st.dsp.noteOn(m.note, m.vel); else if (m.t === 'off') st.dsp.noteOff(m.note); else if (m.t === 'slide') st.dsp.slideTo(m.note); }
+            else { next = Math.min(n, off); break; }
+          }
+          if (next > pos) { st.dsp.process(L, R, pos, next); pos = next; }
+        }
+        const b = ctx.createBuffer(2, n, sr); b.copyToChannel(L, 0); b.copyToChannel(R, 1);
+        const src = ctx.createBufferSource(); src.buffer = b; src.connect(st.out); src.start(st.pos / sr);
+        st.pos = end;
+      }
+    };
+    for (let i = 1; i <= NINS; i++) if (mixCfg(i).fx.some(Boolean) || S.channels.some(c => c.insert === i)) mixNodes(i);
+    S.channels.forEach(c => chNodes(c));
+    const autoClips = (S.mode === 'song' ? S.clips : []).filter(c => c.aid != null);
+    autoClips.forEach(c => { const a = S.autos.find(x => x.id === c.aid); if (a) warmParam(a.pid); });
+    const autosAt = (pos) => {
+      for (const c of autoClips) {
+        const a = S.autos.find(x => x.id === c.aid); if (!a || pos < c.b || pos >= c.b + a.len) continue;
+        const r = KREG.get(a.pid); if (!r) continue;
+        const u = interp(a.pts, (pos - c.b) / a.len); if (r.lastU !== u) { r.lastU = u; r.setU(u); }
+      }
+    };
+    const per = autoClips.length ? 1 : STEPS;                     // con automatizaciones se programa y actualiza paso a paso (como en vivo); sin ellas, compás a compás
+    const totalSteps = totalBars * STEPS, nUnits = Math.ceil(totalSteps / per);
+    const doUnit = (k) => { for (let st = k * per; st < Math.min((k + 1) * per, totalSteps); st++) scheduleStep(st % STEPS, Math.floor(st / STEPS), st * sd); };
+    const horizon = (k) => (k + 1 >= nUnits ? need : (k + 1) * per * sd);
+    autosAt(0); doUnit(0); renderVio(horizon(0));
+    for (let k = 1; k < nUnits; k++) {
+      const tt = k * per * sd;
+      ctx.suspend(tt).then(() => {
+        if (!isCanceled()) { nowT = tt; autosAt(tt / barDur); doUnit(k); renderVio(horizon(k)); if (k % STEPS === 0 || per === STEPS) setP(tt / need, 'Compás ' + Math.floor(tt / barDur) + ' de ' + totalBars, 'Renderizando (rápido)'); }
+        ctx.resume();
+      });
+    }
+    setP(0, 'Compás 0 de ' + totalBars, 'Renderizando (rápido)');
+    await new Promise(r => setTimeout(r, 120));                    // deja que los mensajes al worklet lleguen antes de arrancar
+    const buf = await ctx.startRendering();
+    setP(1, 'Compás ' + totalBars + ' de ' + totalBars, 'Render listo');
+    return { L: new Float32Array(buf.getChannelData(0)), R: new Float32Array(buf.getChannelData(1)), sr };
+  } finally {
+    unstash(CH, sCH); unstash(MIXN, sMIX); unstash(VIO, sVIO); unstash(PWC, sPWC); unstash(B8C, sB8);
+    fxLive.clear(); sFx.forEach(x => fxLive.add(x)); KREG.clear(); sKR.forEach(([k, v]) => KREG.set(k, v)); warmed.clear(); sWarm.forEach(x => warmed.add(x));
+    S.channels.forEach((c, i) => { c.onNote = sOn[i]; });
+    ({ ctx, master, masterComp, analyser, revIn, chorIn, voices, engineP, workletReady, engineMode, engineWhy, workletErr } = keep);
+    exporting = wasExp;
+  }
 }
 async function runExport(o, base) {
   initAudio(); if (ctx.state === 'suspended') await ctx.resume();
@@ -3700,10 +3793,16 @@ async function runExport(o, base) {
   const setP = (frac, t, s2) => { bar.style.width = Math.round(clamp(frac, 0, 1) * 100) + '%'; txt.textContent = t; sub.textContent = s2 || ''; };
   const cleanup = () => { try { sp.disconnect(); masterComp.disconnect(sp); } catch (e) {} sp.onaudioprocess = null; S.mode = prevMode; exporting = false; bg.remove(); stop(); };
   try {
-    play(); t0 = sched.queue.length ? sched.queue[0].t : ctx.currentTime;
+    let fast = null;
+    if (!o.rt) {
+      try { fast = await renderOffline(o, totalBars, setP, () => canceled); }
+      catch (e) { console.warn('render rápido falló:', e); flash('Render rápido no disponible: se usa tiempo real'); }
+      if (canceled) { cleanup(); flash('Exportación cancelada'); return; }
+    }
+    if (!fast) { play(); t0 = sched.queue.length ? sched.queue[0].t : ctx.currentTime; }
     const barDur = () => STEPS * stepDur(), dur = totalBars * barDur(), need = dur + o.tail;
-    setP(0, 'Compás 0 de ' + totalBars, 'Renderizando');
-    while (!canceled) {
+    if (!fast) setP(0, 'Compás 0 de ' + totalBars, 'Renderizando');
+    while (!canceled && !fast) {
       const el = ctx.currentTime - t0; rendered = clamp(Math.floor(el / barDur()), 0, totalBars);
       setP(el / need, 'Compás ' + rendered + ' de ' + totalBars, el >= dur ? 'Cola final…' : 'Renderizando');
       if (el >= need) break;
@@ -3711,12 +3810,16 @@ async function runExport(o, base) {
     }
     pause(); try { sp.disconnect(); masterComp.disconnect(sp); } catch (e) {}
     if (canceled) { cleanup(); flash('Exportación cancelada'); return; }
+    let L, R, sr;
+    if (fast) { L = fast.L; R = fast.R; sr = fast.sr; }
+    else {
     const csr = ctx.sampleRate; let n0 = 0; for (const c of chunks) n0 += c[0].length;
     const all = [new Float32Array(n0), new Float32Array(n0)]; let q = 0; for (const c of chunks) { all[0].set(c[0], q); all[1].set(c[1], q); q += c[0].length; }
     chunks.length = 0;
     const skip = Math.max(0, Math.round((t0 - firstT) * csr)), len = Math.min(n0 - skip, Math.round(need * csr));
-    let L = all[0].subarray(skip, skip + len), R = all[1].subarray(skip, skip + len), sr = csr;
-    if (o.sr && o.sr !== csr) { L = FloraEnc.resample(L, csr, o.sr); R = FloraEnc.resample(R, csr, o.sr); sr = o.sr; }
+    L = all[0].subarray(skip, skip + len); R = all[1].subarray(skip, skip + len); sr = csr;
+    }
+    if (o.sr && o.sr !== sr) { L = FloraEnc.resample(L, sr, o.sr); R = FloraEnc.resample(R, sr, o.sr); sr = o.sr; }
     if (FMT === 'ogg' && sr !== 48000) { L = FloraEnc.resample(L, sr, 48000); R = FloraEnc.resample(R, sr, 48000); sr = 48000; }
     let pk = 0; for (let i = 0; i < L.length; i++) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
     setP(0, 'Codificando ' + FMT.toUpperCase() + '…', 'Compás ' + totalBars + ' de ' + totalBars + ' renderizados');
