@@ -2470,6 +2470,23 @@ function setPanel(p) {
   $$('.panel').forEach(el => el.classList.toggle('show', el.id === 'pn-' + p));
   if (p === 'files' && FS()) renderFiles();
 }
+/* Opciones (por ahora solo visual: los controles todavía no cambian nada) */
+{
+  const body = $('#optBody');
+  const tog = (lab, desc, on) => { const sw = h('button', { class: 'optsw' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(!!on), onclick: () => { sw.classList.toggle('on'); sw.setAttribute('aria-checked', String(sw.classList.contains('on'))); } }, h('i'));
+    return h('div', { class: 'optrow' }, h('div', { class: 'optlb' }, h('b', {}, lab), desc ? h('small', {}, desc) : null), sw); };
+  const pick = (lab, desc, opts, cur) => h('div', { class: 'optrow col' }, h('div', { class: 'optlb' }, h('b', {}, lab), desc ? h('small', {}, desc) : null), seg(opts, cur, () => {}));
+  const sld = (lab, min, max, val, unit) => { const v = h('span', { class: 'optv' }, val + unit), r = h('input', { type: 'range', min, max, value: val, oninput: () => { v.textContent = r.value + unit; } });
+    return h('div', { class: 'optrow col' }, h('div', { class: 'optlb' }, h('b', {}, lab), v), r); };
+  const grp = (t, ...rows) => h('div', { class: 'optgrp' }, h('h4', {}, t), ...rows);
+  body.append(
+    grp('APARIENCIA', pick('Tema', null, ['Oscuro', 'Claro', 'Auto'], 0), pick('Tamaño de la interfaz', null, ['Compacta', 'Normal', 'Grande'], 1), tog('Animaciones', 'Transiciones y efectos visuales', true), tog('Medidores de nivel', 'Mostrar el nivel en el mixer', true)),
+    grp('AUDIO', pick('Frecuencia de muestreo', 'Se aplica al reiniciar el motor', ['Auto', '44,1 kHz', '48 kHz'], 0), pick('Latencia', 'Menos latencia = más carga de CPU', ['Baja', 'Media', 'Alta'], 1), sld('Volumen máximo del master', 0, 100, 85, '%'), tog('Limitador de seguridad', 'Evita picos fuertes al reproducir', true)),
+    grp('REPRODUCCIÓN', tog('Metrónomo al grabar', null, false), tog('Cuenta previa de 1 compás', null, false), tog('Seguir el cursor', 'La vista acompaña la reproducción', true), tog('Reproducir al tocar notas', 'Escuchar la nota al colocarla en el piano roll', true)),
+    grp('EDICIÓN', pick('Snap por defecto', 'Piano roll', ['1/64', '1/16', '1/8', '1/4'], 1), tog('Guardado automático', 'Cada pocos segundos tras un cambio', true), tog('Confirmar al borrar', 'Pregunta antes de eliminar canales o patterns', true)),
+    grp('PROYECTO', pick('Idioma', null, ['Español', 'English'], 0), h('div', { class: 'optrow' }, h('div', { class: 'optlb' }, h('b', {}, 'Restablecer opciones'), h('small', {}, 'Vuelve a los valores de fábrica')), h('button', { class: 'optbtn' }, 'Restablecer'))),
+    h('p', { class: 'optnote' }, 'Estas opciones son una vista previa: todavía no cambian el comportamiento de la app.'));
+}
 $$('#rail button').forEach(b => b.onclick = () => setPanel(curPanel === b.dataset.p ? null : b.dataset.p));
 $$('.pclose').forEach(b => b.onclick = () => setPanel(null));
 $('#btnMenu').onclick = () => setDrawer(!drawerOpen);
