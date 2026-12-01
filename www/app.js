@@ -3673,7 +3673,7 @@ requestAnimationFrame(frame);
 function saveNow() { clearTimeout(saveT); try { localStorage.setItem(KEY, stateJson()); } catch (e) {} histCommit(); }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { saveNow(); if (playing) pause(); } });
-window.__spLoad = spLoad; window.__addSample = addSample; window.__playSm = playSm; window.__daw = { get KREG() { return KREG; }, renderOffline, get masterComp() { return masterComp; }, applySends, mixNodes, MIXN, save, histGo, hist, histCommit, editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, get S() { return S; }, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
+window.__spLoad = spLoad; window.__addSample = addSample; window.__playSm = playSm; window.__daw = { importProject, get KREG() { return KREG; }, renderOffline, get masterComp() { return masterComp; }, applySends, mixNodes, MIXN, save, histGo, hist, histCommit, editAuto, newProject, saveProject, applyChannel, runExport, exportDialog, importMidi, parseMidi, openFx, prepare, PREP, edOf, effDur, FXTYPES, rewire, routeChannel, openDemo, get S() { return S; }, SF, get ctx() { return ctx; }, get analyser() { return analyser; }, get voices() { return voices; }, initAudio, play, stop, addChannel, trigger, chainsFor, openPlugin, openRoll, setDrawer, setPanel };
 
 /* =============== Archivo: guardar proyecto (.FEP) =============== */
 function projectFileName() {
