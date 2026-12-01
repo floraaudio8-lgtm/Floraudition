@@ -120,3 +120,4 @@ Pendiente, en este orden sugerido:
 - Flora Violín: corregidos saltos de octava (velocidad de arco menor, 0 fallos en 410 pruebas) y timbre más brillante (pre-énfasis y resonancias del puente)
 - Exportación rápida: render offline (OfflineAudioContext) con violín, automatizaciones, inserts y samples; opción 'Tiempo real' y fallback automático
 - Panel Opciones (solo visual) junto a Archivos: apariencia, audio, reproducción, edición y proyecto; pendiente conectarlo
+- Opciones de FILE (nuevo, abrir, guardar, exportar, importar MIDI) movidas al panel Archivos; el botón FILE abre ese panel

@@ -2357,9 +2357,19 @@ function openSf2File(it) {                                // tocar un .sf2: se c
   flash(it.name + ' → ' + ch.name);
   setPanel('rack'); renderRack(); openPlugin(ch);
 }
+function fileActions() {
+  const it = (t, d, fn) => h('button', { onclick: fn }, h('b', {}, t), h('small', {}, d));
+  return h('div', { class: 'fmenu fileacts' },
+    it('Nuevo proyecto', 'Empezar uno vacío (te pregunta si guardar el actual)', () => newProject()),
+    it('Abrir proyecto', 'Elegir un archivo .FEP', () => openProject()),
+    it('Guardar proyecto', 'Archivo .FEP (Flora Ensamble Project)', () => saveProject()),
+    it('Exportar audio', 'WAV, MP3, OGG o FLAC', () => exportDialog()),
+    it('Importar MIDI', 'Un archivo .mid → un canal, pattern y pista por instrumento', () => openMidiPicker()));
+}
 function renderFiles() {
   const box = $('#filesBody'); if (!box) return;
   box.innerHTML = '';
+  box.append(fileActions());
   if (!FS()) { buildFilesDemo(); return; }
   setTimeout(ensureGmFile, 300); setTimeout(ensureMyMidis, 500); setTimeout(ensureMyProjects, 700);
   fsLoadRoot();
@@ -2468,7 +2478,7 @@ function setPanel(p) {
   curPanel = p;
   $$('#rail button').forEach(b => b.classList.toggle('on', b.dataset.p === p));
   $$('.panel').forEach(el => el.classList.toggle('show', el.id === 'pn-' + p));
-  if (p === 'files' && FS()) renderFiles();
+  if (p === 'files') renderFiles();
 }
 /* Opciones (por ahora solo visual: los controles todavía no cambian nada) */
 {
@@ -4058,18 +4068,6 @@ setTimeout(async () => {                                            // primer in
     text: 'Elegí o creá una carpeta donde van a guardarse tus proyectos y archivos. En el selector podés crear una carpeta nueva.' });
   if (ok) FS().pickRoot();
 }, 900);
-$('#btnFile').addEventListener('click', () => {
-  const sh = sheet('File', h('div', { class: 'fmenu' },
-    h('button', { onclick: () => { sh.close(); newProject(); } },
-      h('b', {}, 'Nuevo proyecto'), h('small', {}, 'Empezar uno vacío (te pregunta si guardar el actual)')),
-    h('button', { onclick: () => { openProject(); sh.close(); } },
-      h('b', {}, 'Abrir proyecto'), h('small', {}, 'Elegir un archivo .FEP')),
-    h('button', { onclick: () => { sh.close(); exportDialog(); } },
-      h('b', {}, 'Exportar audio'), h('small', {}, 'WAV, MP3, OGG o FLAC')),
-    h('button', { onclick: () => { openMidiPicker(); sh.close(); } },
-      h('b', {}, 'Importar MIDI'), h('small', {}, 'Un archivo .mid → un canal, pattern y pista por instrumento')),
-    h('button', { onclick: () => { saveProject(); sh.close(); } },
-      h('b', {}, 'Guardar proyecto'), h('small', {}, 'Archivo .FEP (Flora Ensamble Project)'))));
-});
+$('#btnFile').addEventListener('click', () => { setDrawer(true); setPanel('files'); });      // las opciones de File ahora viven en el panel Archivos
 })();
 

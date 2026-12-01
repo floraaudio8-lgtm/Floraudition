@@ -674,3 +674,5 @@ button:disabled{box-shadow:none}
 .optrow .sg{width:100%}
 .optbtn{flex:none;padding:6px 12px;border-radius:6px;font-size:12px}
 .optnote{font-size:10.5px;color:#8f9aa5;text-align:center;margin:4px 8px}
+.fileacts{padding:8px 10px 4px}.fileacts button{min-height:46px;padding:9px 12px}
+.fileacts{margin-bottom:10px}
