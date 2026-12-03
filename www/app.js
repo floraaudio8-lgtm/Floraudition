@@ -218,7 +218,7 @@ function makeIR(sec) {
   return b;
 }
 /* ---- opciones de la app (globales, no van dentro del proyecto) ---- */
-const OPT_DEF = { theme: 0, size: 1, anim: 1, meters: 1, sr: 0, lat: 1, maxvol: 100, limiter: 1, metroPlay: 0, countin: 0, follow: 1, preview: 1, snap: 1, autosave: 1, confirm: 1 };
+const OPT_DEF = { lang: 0, theme: 0, size: 1, anim: 1, meters: 1, sr: 0, lat: 1, maxvol: 100, limiter: 1, metroPlay: 0, countin: 0, follow: 1, preview: 1, snap: 1, autosave: 1, confirm: 1 };
 let OPT = Object.assign({}, OPT_DEF);
 try { Object.assign(OPT, JSON.parse(localStorage.getItem('flora-opts-v1') || '{}')); } catch (e) {}
 const saveOpt = () => { try { localStorage.setItem('flora-opts-v1', JSON.stringify(OPT)); } catch (e) {} };
@@ -228,6 +228,7 @@ function applyOpts() {
   const light = OPT.theme === 1 || (OPT.theme === 2 && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
   de.setAttribute('data-theme', light ? 'light' : 'dark');
   de.style.zoom = [0.88, 1, 1.06][OPT.size] || 1;
+  if (window.FloraI18n) FloraI18n.setLang(OPT.lang);
   document.body.classList.toggle('noanim', !OPT.anim);
   document.body.classList.toggle('nometers', !OPT.meters);
   if (masterComp && !exporting) { masterComp.threshold.value = OPT.limiter ? -8 : 0; masterComp.ratio.value = OPT.limiter ? 4 : 1; }
@@ -2513,7 +2514,7 @@ function buildOptions() {
   const grp = (t, ...rows) => h('div', { class: 'optgrp' }, h('h4', {}, t), ...rows);
   const RS = 'Se aplica al reiniciar la app';
   body.append(
-    grp('APARIENCIA', pick('theme', 'Tema', null, ['Oscuro', 'Claro', 'Auto'], [0, 1, 2]), pick('size', 'Tamaño de la interfaz', null, ['Compacta', 'Normal', 'Grande'], [0, 1, 2]), tog('anim', 'Animaciones', 'Transiciones y efectos visuales'), tog('meters', 'Medidores de nivel', 'Mostrar el nivel en el mixer')),
+    grp('APARIENCIA', pick('lang', 'Idioma', null, ['Español', 'English'], [0, 1]), pick('theme', 'Tema', null, ['Oscuro', 'Claro', 'Auto'], [0, 1, 2]), pick('size', 'Tamaño de la interfaz', null, ['Compacta', 'Normal', 'Grande'], [0, 1, 2]), tog('anim', 'Animaciones', 'Transiciones y efectos visuales'), tog('meters', 'Medidores de nivel', 'Mostrar el nivel en el mixer')),
     grp('AUDIO', pick('sr', 'Frecuencia de muestreo', 'Se aplica al reiniciar la app', ['Auto', '44,1 kHz', '48 kHz'], [0, 44100, 48000], RS), pick('lat', 'Latencia', 'Menos latencia = más carga de CPU. Se aplica al reiniciar la app', ['Baja', 'Media', 'Alta'], [0, 1, 2], RS), sld('maxvol', 'Volumen máximo del master', 10, 100, '%'), tog('limiter', 'Limitador de seguridad', 'Evita picos fuertes al reproducir')),
     grp('REPRODUCCIÓN', tog('metroPlay', 'Metrónomo al reproducir', 'Suena siempre que se reproduce, sin tocar el botón ♩'), tog('countin', 'Cuenta previa de 1 compás', 'Cuatro clics antes de empezar'), tog('follow', 'Seguir el cursor', 'La playlist acompaña la reproducción'), tog('preview', 'Reproducir al tocar notas', 'Escuchar la nota al colocarla o moverla en el piano roll')),
     grp('EDICIÓN', pick('snap', 'Snap por defecto', 'Piano roll (al abrirlo)', ['1/64', '1/32', '1/16', '1/8', '1/4'], [0.25, 0.5, 1, 2, 4]), tog('autosave', 'Guardado automático', 'Si lo apagás, los cambios no se conservan al cerrar: usá Guardar proyecto'), tog('confirm', 'Confirmar al borrar', 'Pregunta antes de quitar canales, samples, automatizaciones o notas')),

@@ -122,3 +122,4 @@ Pendiente, en este orden sugerido:
 - Panel Opciones (solo visual) junto a Archivos: apariencia, audio, reproducción, edición y proyecto; pendiente conectarlo
 - Opciones de FILE (nuevo, abrir, guardar, exportar, importar MIDI) movidas al panel Archivos; el botón FILE abre ese panel
 - Panel Opciones funcional: tema (claro/oscuro/auto), tamaño, animaciones, medidores, frecuencia/latencia, volumen máx, limitador, metrónomo/cuenta previa, seguir cursor, preview de notas, snap por defecto, autoguardado y confirmaciones (guardadas en flora-opts-v1; idioma quitado)
+- Traducción al inglés (Opciones > Idioma): capa i18n.js que traduce textos, tooltips y canvas en vivo; español sigue siendo el original
