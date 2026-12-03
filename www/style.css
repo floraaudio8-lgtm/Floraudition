@@ -676,3 +676,8 @@ button:disabled{box-shadow:none}
 .optnote{font-size:10.5px;color:#8f9aa5;text-align:center;margin:4px 8px}
 .fileacts{padding:8px 10px 4px}.fileacts button{min-height:46px;padding:9px 12px}
 .fileacts{margin-bottom:10px}
+
+body.noanim *,body.noanim *::before,body.noanim *::after{transition:none!important;animation:none!important}
+body.nometers .meter,body.nometers #mMeter{display:none!important}
+html[data-theme=light]{filter:invert(.93) hue-rotate(180deg)}
+html[data-theme=light] img,html[data-theme=light] video{filter:invert(1) hue-rotate(180deg)}

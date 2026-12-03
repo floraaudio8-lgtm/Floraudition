@@ -69,7 +69,7 @@ const stateJson = (noUi) => JSON.stringify(Object.assign({}, S, noUi ? { ui: 0 }
 const padPlaylist = () => { for (const r of S.playlist) while (r.length < BARS) r.push(0); };
 function save() {
   clearTimeout(saveT);
-  saveT = setTimeout(() => { try { localStorage.setItem(KEY, stateJson()); } catch (e) {} histCommit(); }, 400);
+  saveT = setTimeout(() => { if (OPT.autosave) { try { localStorage.setItem(KEY, stateJson()); } catch (e) {} } histCommit(); }, 400);
 }
 /* ---- deshacer / rehacer global: instantáneas del proyecto (sin la configuración de pantalla) ---- */
 const hist = { u: [], r: [], cur: null, busy: false }, HMAX = 80;
@@ -217,10 +217,26 @@ function makeIR(sec) {
   }
   return b;
 }
+/* ---- opciones de la app (globales, no van dentro del proyecto) ---- */
+const OPT_DEF = { theme: 0, size: 1, anim: 1, meters: 1, sr: 0, lat: 1, maxvol: 100, limiter: 1, metroPlay: 0, countin: 0, follow: 1, preview: 1, snap: 1, autosave: 1, confirm: 1 };
+let OPT = Object.assign({}, OPT_DEF);
+try { Object.assign(OPT, JSON.parse(localStorage.getItem('flora-opts-v1') || '{}')); } catch (e) {}
+const saveOpt = () => { try { localStorage.setItem('flora-opts-v1', JSON.stringify(OPT)); } catch (e) {} };
+const mastVol = (v) => v * (exporting ? 1 : OPT.maxvol / 100);
+function applyOpts() {
+  const de = document.documentElement;
+  const light = OPT.theme === 1 || (OPT.theme === 2 && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
+  de.setAttribute('data-theme', light ? 'light' : 'dark');
+  de.style.zoom = [0.88, 1, 1.06][OPT.size] || 1;
+  document.body.classList.toggle('noanim', !OPT.anim);
+  document.body.classList.toggle('nometers', !OPT.meters);
+  if (masterComp && !exporting) { masterComp.threshold.value = OPT.limiter ? -8 : 0; masterComp.ratio.value = OPT.limiter ? 4 : 1; }
+  if (ctx && !exporting && master) master.gain.setTargetAtTime(mastVol(S.mixer.master.vol), ctx.currentTime, 0.02);
+}
 function initAudio() {
   if (ctx) { if (ctx.state !== 'running') ctx.resume(); return; }
   const AC = window.AudioContext || window.webkitAudioContext;
-  ctx = new AC({ latencyHint: 'interactive' });
+  ctx = new AC(Object.assign({ latencyHint: ['interactive', 'balanced', 'playback'][OPT.lat] || 'interactive' }, OPT.sr ? { sampleRate: OPT.sr } : {}));
   buildGraph();
   ctx.resume();
   initWorklet();
@@ -229,10 +245,10 @@ function initAudio() {
 function buildGraph() {                                   // cadena maestra sobre el contexto actual (en vivo o de render rápido)
   master = ctx.createGain(); master.gain.value = 0.85;
   const comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -8; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
+  comp.threshold.value = OPT.limiter ? -8 : 0; comp.knee.value = 12; comp.ratio.value = OPT.limiter ? 4 : 1; comp.attack.value = 0.003; comp.release.value = 0.2;
   analyser = ctx.createAnalyser(); analyser.fftSize = 512;
   masterComp = comp; master.connect(comp); comp.connect(ctx.destination); comp.connect(analyser);
-  master.gain.value = S.mixer.master.vol;
+  master.gain.value = mastVol(S.mixer.master.vol);
   const conv = ctx.createConvolver(); conv.buffer = makeIR(1.8);
   revIn = ctx.createGain(); const revOut = ctx.createGain(); revOut.gain.value = 0.6;
   revIn.connect(conv); conv.connect(revOut); revOut.connect(master);
@@ -495,6 +511,7 @@ function trigger(ch, note, t, dur, vel = 0.8) {
   return (ch.type === 'osc3' ? play3x(ch, note, t, dur, vel) : playSf2(ch, note, t, dur, vel)) || null;
 }
 function preview(ch, note) { initAudio(); trigger(ch, note, ctx.currentTime + 0.005, 0.4, 0.8); }
+function prevEdit(ch, note) { if (OPT.preview) preview(ch, note); }      // al colocar/mover notas (opción «Reproducir al tocar notas»)
 
 /* =============== reproducción =============== */
 const sched = { next: 0, step: 0, bar: 0, timer: null, queue: [] };
@@ -558,7 +575,7 @@ function click(t, accent) {                         // metrónomo: clic corto, m
 function tick() {
   const t0 = performance.now();
   while (sched.next < ctx.currentTime + 0.14) {
-    if (S.ui.metro && !exporting && sched.step % 4 === 0) click(sched.next, sched.step === 0);
+    if ((S.ui.metro || OPT.metroPlay) && !exporting && sched.step % 4 === 0) click(sched.next, sched.step === 0);
     scheduleStep(sched.step, sched.bar, sched.next);
     sched.queue.push({ t: sched.next, step: sched.step, bar: sched.bar });
     sched.next += stepDur();
@@ -576,7 +593,9 @@ function play() {
   if (playing) return;
   S.channels.forEach(c => { if (c.type === 'sampler') spWarm(c); });
   playing = true;
-  sched.next = ctx.currentTime + 0.06; sched.queue = [];
+  let lead = 0.06;
+  if (OPT.countin && !exporting) { const bd = 60 / S.bpm; for (let i = 0; i < 4; i++) click(ctx.currentTime + 0.06 + i * bd, i === 0); lead += 4 * bd; }      // cuenta previa de 1 compás
+  sched.next = ctx.currentTime + lead; sched.queue = [];
   sched.timer = setInterval(tick, 25);
   tick(); syncTransport();
 }
@@ -853,7 +872,7 @@ function paintPlayhead() {
   const ph = $('#playhead'); if (!ph) return;
   const x = LABW + (uiPos.bar + Math.max(0, uiPos.step) / STEPS) * CELLW;
   ph.style.left = x + 'px';
-  if (S.mode === 'song' && playing) {
+  if (S.mode === 'song' && playing && OPT.follow) {
     const r = $('#playlist');
     if (x > r.scrollLeft + r.clientWidth - 50 || x < r.scrollLeft + LABW) r.scrollLeft = Math.max(0, x - LABW - 20);
   }
@@ -1746,7 +1765,7 @@ const ICON_ERASER = '<svg viewBox="0 0 24 24"><path d="M15.1 3.5a2 2 0 0 1 2.8 0
 function openRoll(ch) {
   const LO = 0, HI = 131, KEYW = 56, RULH = 24, NROWS = HI - LO + 1, HANDLE = 18, MAXSTEPS = MAXBARS * STEPS;
   let COLW = clamp(S.ui.rx || 42, 16, 140), ROWH2 = clamp(S.ui.ry || 26, 14, 60);
-  let tool = 'pencil', slide = false, len = 1, snap = 1, lastVel = 0.8, chord = 0, clip = [];
+  let tool = 'pencil', slide = false, len = OPT.snap, snap = OPT.snap, lastVel = 0.8, chord = 0, clip = [];
   const CHORDS = [['Acorde', []], ['Mayor', [4, 7]], ['Menor', [3, 7]], ['7ma', [4, 7, 10]], ['Min7', [3, 7, 10]], ['Sus4', [5, 7]]];
   const sel = new Set();                                              // notas seleccionadas
   /* escala: S.ui.scale = { root: 0..11 (C=0), type: 'off'|'maj'|'min', snap: bool } */
@@ -1871,7 +1890,7 @@ function openRoll(ch) {
   function place(s, p) {
     const n = { s, p, l: Math.min(Math.max(len, snap), MAXSTEPS - s), v: lastVel };
     if (slide) n.sl = true;
-    arr().push(n); preview(ch, p);
+    arr().push(n); prevEdit(ch, p);
     for (const iv of CHORDS[chord][1]) if (p + iv <= HI) arr().push({ s, p: p + iv, l: n.l, v: lastVel });
     fit();
     return n;
@@ -1902,7 +1921,7 @@ function openRoll(ch) {
       if (ds !== op.ds || dp !== op.dp) {
         op.moved = true; op.ds = ds; op.dp = dp;
         for (const o of op.orig) { o.n.s = o.s + ds; o.n.p = o.p + dp; }
-        if (dp !== op.lastP) { op.lastP = dp; preview(ch, op.orig[0].n.p); }
+        if (dp !== op.lastP) { op.lastP = dp; prevEdit(ch, op.orig[0].n.p); }
         fit();
       }
     } else if (op.type === 'band') {
@@ -1939,7 +1958,7 @@ function openRoll(ch) {
       else if (n) {
         if (!sel.has(n)) { sel.clear(); sel.add(n); if (n.g) arr().forEach(m => { if (m.g === n.g) sel.add(m); }); draw(); updSel(); }      // un grupo se selecciona entero
         op = { type: 'move', s0: c.sf, p0: c.p, ds: 0, dp: 0, lastP: 0, orig: [...sel].map(m => ({ n: m, s: m.s, p: m.p, l: m.l })) };
-        preview(ch, n.p);
+        prevEdit(ch, n.p);
       } else {
         const r = area.getBoundingClientRect();
         op = { type: 'band', x0: e.clientX - r.left, y0: e.clientY - r.top, x1: 0, y1: 0 };
@@ -1983,7 +2002,7 @@ function openRoll(ch) {
       if (op.type === 'new' && !op.note) place(op.s, op.p);
       else if (op.type === 'tap' || (op.type === 'resize' && !op.moved)) {
         if (slide) { if (op.n.sl) delete op.n.sl; else op.n.sl = true; draw(); }   // convertir nota <-> slide
-        else preview(ch, op.n.p);
+        else prevEdit(ch, op.n.p);
       }
       save();
     }
@@ -2042,7 +2061,7 @@ function openRoll(ch) {
   const shift = (d) => act((ns) => {
     const tg = ns.map(n => stepP(n.p, d));
     if (tg.some(p => p < LO || p > HI)) return;
-    ns.forEach((n, i) => { n.p = tg[i]; }); preview(ch, ns[0].p);
+    ns.forEach((n, i) => { n.p = tg[i]; }); prevEdit(ch, ns[0].p);
   });
   const dup = act((ns) => {
     const a = Math.min(...ns.map(n => n.s)), b = Math.max(...ns.map(n => n.s + n.l));
@@ -2097,6 +2116,7 @@ function openRoll(ch) {
   const snapSel = h('select', { class: 'rsnap', 'aria-label': 'Snap (cuadrícula)',
     onchange: (e) => { snap = +e.target.value; len = snap; layout(); } },
     [['0.25', 'Snap 1/64'], ['0.5', 'Snap 1/32'], ['1', 'Snap 1/16'], ['2', 'Snap 1/8'], ['4', 'Snap 1/4'], ['8', 'Snap 1/2'], ['16', 'Snap compás']].map(([v, t]) => h('option', { value: v }, t)));
+  snapSel.value = String(snap);
   const bScale = h('button', { class: 'rchip', 'aria-label': 'Escala', onclick: () => openScale() }, 'Escala');
   const bScSnap = h('button', { class: 'rchip', 'aria-label': 'Scale snap', onclick: () => { sc().snap = !sc().snap; save(); updScale(); } }, 'Scale snap');
   function updScale() {
@@ -2143,7 +2163,7 @@ function openRoll(ch) {
   const bRPlay = h('button', { class: 'rplay' + (playing ? ' on' : ''), 'aria-label': 'Reproducir / pausa', onclick: () => (playing ? pause() : play()) }, playing ? '❚❚' : '▶');
   const bRStop = h('button', { 'aria-label': 'Detener', onclick: stop }, '■');
   const bClear = h('button', { onclick: async () => {
-    if (await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pushUndo(); pat.notes[ch.id] = []; sel.clear(); fit(); save(); updSel(); }
+    if (!OPT.confirm || await dialog({ title: 'Borrar notas', text: 'Se borran todas las notas de este canal en ' + pat.name + '.', ok: 'Borrar' })) { pushUndo(); pat.notes[ch.id] = []; sel.clear(); fit(); save(); updSel(); }
   } }, 'Limpiar');
   /* una sola fila: las 4 herramientas quedan fijas a la izquierda y el resto se desplaza con el dedo */
   const bar = h('div', { class: 'rbar rbar2 rmain' },
@@ -2261,7 +2281,7 @@ function chCard(ch) {
     h('button', { class: 'chname', onclick: () => openPlugin(ch) }, ch.name, h('small', {}, PLUGINS[ch.type].label)),
     h('button', { class: 'ibtn', 'aria-label': 'Piano roll', html: ICON_ROLL, onclick: () => openRoll(ch) }),
     h('button', { class: 'ibtn', 'aria-label': 'Quitar canal', onclick: async () => {
-      if (await dialog({ title: 'Quitar canal', text: '¿Quitar "' + ch.name + '" y sus notas?', ok: 'Quitar' })) removeChannel(ch);
+      if (!OPT.confirm || await dialog({ title: 'Quitar canal', text: '¿Quitar "' + ch.name + '" y sus notas?', ok: 'Quitar' })) removeChannel(ch);
     } }, '✕')));
   const steps = h('div', { class: 'steps' });
   const notes = () => pat.notes[ch.id] || (pat.notes[ch.id] = []);
@@ -2273,7 +2293,7 @@ function chCard(ch) {
       onclick: (e) => {
         const a = notes(), b = e.currentTarget;
         if (a.some(n => n.s === abs)) { pat.notes[ch.id] = a.filter(n => n.s !== abs); b.classList.remove('act'); }
-        else { a.push({ s: abs, p: ch.defPitch, l: 1 }); b.classList.add('act'); preview(ch, ch.defPitch); }
+        else { a.push({ s: abs, p: ch.defPitch, l: 1 }); b.classList.add('act'); prevEdit(ch, ch.defPitch); }
         save(); updateRackBar(); refreshClips();
       }
     }));
@@ -2480,23 +2500,27 @@ function setPanel(p) {
   $$('.panel').forEach(el => el.classList.toggle('show', el.id === 'pn-' + p));
   if (p === 'files') renderFiles();
 }
-/* Opciones (por ahora solo visual: los controles todavía no cambian nada) */
-{
-  const body = $('#optBody');
-  const tog = (lab, desc, on) => { const sw = h('button', { class: 'optsw' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(!!on), onclick: () => { sw.classList.toggle('on'); sw.setAttribute('aria-checked', String(sw.classList.contains('on'))); } }, h('i'));
+/* Opciones */
+function buildOptions() {
+  const body = $('#optBody'); body.innerHTML = '';
+  const chg = (k, v, note) => { OPT[k] = v; saveOpt(); applyOpts(); if (note) flash(note); };
+  const tog = (k, lab, desc) => { const sw = h('button', { class: 'optsw' + (OPT[k] ? ' on' : ''), role: 'switch', 'aria-checked': String(!!OPT[k]), onclick: () => { chg(k, OPT[k] ? 0 : 1); sw.classList.toggle('on', !!OPT[k]); sw.setAttribute('aria-checked', String(!!OPT[k])); } }, h('i'));
     return h('div', { class: 'optrow' }, h('div', { class: 'optlb' }, h('b', {}, lab), desc ? h('small', {}, desc) : null), sw); };
-  const pick = (lab, desc, opts, cur) => h('div', { class: 'optrow col' }, h('div', { class: 'optlb' }, h('b', {}, lab), desc ? h('small', {}, desc) : null), seg(opts, cur, () => {}));
-  const sld = (lab, min, max, val, unit) => { const v = h('span', { class: 'optv' }, val + unit), r = h('input', { type: 'range', min, max, value: val, oninput: () => { v.textContent = r.value + unit; } });
+  const pick = (k, lab, desc, labels, vals, note) => h('div', { class: 'optrow col' }, h('div', { class: 'optlb' }, h('b', {}, lab), desc ? h('small', {}, desc) : null),
+    seg(labels, Math.max(0, vals.indexOf(OPT[k])), (i) => chg(k, vals[i], note)));
+  const sld = (k, lab, min, max, unit) => { const v = h('span', { class: 'optv' }, OPT[k] + unit), r = h('input', { type: 'range', min, max, value: OPT[k], oninput: () => { v.textContent = r.value + unit; chg(k, +r.value); } });
     return h('div', { class: 'optrow col' }, h('div', { class: 'optlb' }, h('b', {}, lab), v), r); };
   const grp = (t, ...rows) => h('div', { class: 'optgrp' }, h('h4', {}, t), ...rows);
+  const RS = 'Se aplica al reiniciar la app';
   body.append(
-    grp('APARIENCIA', pick('Tema', null, ['Oscuro', 'Claro', 'Auto'], 0), pick('Tamaño de la interfaz', null, ['Compacta', 'Normal', 'Grande'], 1), tog('Animaciones', 'Transiciones y efectos visuales', true), tog('Medidores de nivel', 'Mostrar el nivel en el mixer', true)),
-    grp('AUDIO', pick('Frecuencia de muestreo', 'Se aplica al reiniciar el motor', ['Auto', '44,1 kHz', '48 kHz'], 0), pick('Latencia', 'Menos latencia = más carga de CPU', ['Baja', 'Media', 'Alta'], 1), sld('Volumen máximo del master', 0, 100, 85, '%'), tog('Limitador de seguridad', 'Evita picos fuertes al reproducir', true)),
-    grp('REPRODUCCIÓN', tog('Metrónomo al grabar', null, false), tog('Cuenta previa de 1 compás', null, false), tog('Seguir el cursor', 'La vista acompaña la reproducción', true), tog('Reproducir al tocar notas', 'Escuchar la nota al colocarla en el piano roll', true)),
-    grp('EDICIÓN', pick('Snap por defecto', 'Piano roll', ['1/64', '1/16', '1/8', '1/4'], 1), tog('Guardado automático', 'Cada pocos segundos tras un cambio', true), tog('Confirmar al borrar', 'Pregunta antes de eliminar canales o patterns', true)),
-    grp('PROYECTO', pick('Idioma', null, ['Español', 'English'], 0), h('div', { class: 'optrow' }, h('div', { class: 'optlb' }, h('b', {}, 'Restablecer opciones'), h('small', {}, 'Vuelve a los valores de fábrica')), h('button', { class: 'optbtn' }, 'Restablecer'))),
-    h('p', { class: 'optnote' }, 'Estas opciones son una vista previa: todavía no cambian el comportamiento de la app.'));
+    grp('APARIENCIA', pick('theme', 'Tema', null, ['Oscuro', 'Claro', 'Auto'], [0, 1, 2]), pick('size', 'Tamaño de la interfaz', null, ['Compacta', 'Normal', 'Grande'], [0, 1, 2]), tog('anim', 'Animaciones', 'Transiciones y efectos visuales'), tog('meters', 'Medidores de nivel', 'Mostrar el nivel en el mixer')),
+    grp('AUDIO', pick('sr', 'Frecuencia de muestreo', 'Se aplica al reiniciar la app', ['Auto', '44,1 kHz', '48 kHz'], [0, 44100, 48000], RS), pick('lat', 'Latencia', 'Menos latencia = más carga de CPU. Se aplica al reiniciar la app', ['Baja', 'Media', 'Alta'], [0, 1, 2], RS), sld('maxvol', 'Volumen máximo del master', 10, 100, '%'), tog('limiter', 'Limitador de seguridad', 'Evita picos fuertes al reproducir')),
+    grp('REPRODUCCIÓN', tog('metroPlay', 'Metrónomo al reproducir', 'Suena siempre que se reproduce, sin tocar el botón ♩'), tog('countin', 'Cuenta previa de 1 compás', 'Cuatro clics antes de empezar'), tog('follow', 'Seguir el cursor', 'La playlist acompaña la reproducción'), tog('preview', 'Reproducir al tocar notas', 'Escuchar la nota al colocarla o moverla en el piano roll')),
+    grp('EDICIÓN', pick('snap', 'Snap por defecto', 'Piano roll (al abrirlo)', ['1/64', '1/32', '1/16', '1/8', '1/4'], [0.25, 0.5, 1, 2, 4]), tog('autosave', 'Guardado automático', 'Si lo apagás, los cambios no se conservan al cerrar: usá Guardar proyecto'), tog('confirm', 'Confirmar al borrar', 'Pregunta antes de quitar canales, samples, automatizaciones o notas')),
+    grp('OPCIONES', h('div', { class: 'optrow' }, h('div', { class: 'optlb' }, h('b', {}, 'Restablecer opciones'), h('small', {}, 'Vuelve a los valores de fábrica')), h('button', { class: 'optbtn', onclick: () => { OPT = Object.assign({}, OPT_DEF); saveOpt(); applyOpts(); buildOptions(); flash('Opciones restablecidas'); } }, 'Restablecer'))));
 }
+buildOptions(); applyOpts();
+if (window.matchMedia) matchMedia('(prefers-color-scheme: light)').addEventListener && matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (OPT.theme === 2) applyOpts(); });
 $$('#rail button').forEach(b => b.onclick = () => setPanel(curPanel === b.dataset.p ? null : b.dataset.p));
 $$('.pclose').forEach(b => b.onclick = () => setPanel(null));
 $('#btnMenu').onclick = () => setDrawer(!drawerOpen);
@@ -2543,10 +2567,10 @@ function frame(now) {
     }
   }
   runAutos();
-  if (ctx && drawerOpen && curPanel === 'mixer') for (const k in MIXN) { const n = MIXN[k]; if (!n.an) continue;
+  if (ctx && OPT.meters && drawerOpen && curPanel === 'mixer') for (const k in MIXN) { const n = MIXN[k]; if (!n.an) continue;
     n.an.getByteTimeDomainData(n.buf); let mx = 0; for (let q = 0; q < n.buf.length; q += 2) mx = Math.max(mx, Math.abs(n.buf[q] - 128));
     const m = document.querySelector('.meter[data-i="' + k + '"]'); if (m) m.style.setProperty('--l', Math.min(100, mx / 128 * 130) + '%'); }
-  if (analyser && drawerOpen && curPanel === 'mixer') {
+  if (analyser && OPT.meters && drawerOpen && curPanel === 'mixer') {
     analyser.getByteTimeDomainData(lvl);
     let mx = 0; for (let i = 0; i < lvl.length; i++) mx = Math.max(mx, Math.abs(lvl[i] - 128));
     const m = $('#mMeter'); if (m) m.style.setProperty('--l', Math.min(100, mx / 128 * 130) + '%');
@@ -3163,7 +3187,7 @@ function rewire(i) {                                      // arma la cadena de e
 function applyInsert(i) {
   if (!ctx) return;
   const cfg = mixCfg(i), t = ctx.currentTime;
-  if (i === 0) { master.gain.setTargetAtTime(cfg.vol, t, 0.01); return; }
+  if (i === 0) { master.gain.setTargetAtTime(mastVol(cfg.vol), t, 0.01); return; }
   const n = MIXN[i]; if (!n) return;
   const anySolo = S.mixer.ins.some(x => x.solo);
   n.fader.gain.setTargetAtTime(cfg.mute || (anySolo && !cfg.solo) ? 0 : cfg.vol, t, 0.01);
@@ -3501,7 +3525,7 @@ function renderSamples() {
     box.append(h('div', { class: 'sitem' }, grip,
       smpName(sm),
       h('button', { class: 'sdel', 'aria-label': 'Quitar', onclick: async () => {
-        if (!await dialog({ title: 'Quitar sample', text: sm.name + ' y sus clips en la playlist.', ok: 'Quitar' })) return;
+        if (OPT.confirm && !await dialog({ title: 'Quitar sample', text: sm.name + ' y sus clips en la playlist.', ok: 'Quitar' })) return;
         S.samples = S.samples.filter(x => x.id !== sm.id); S.clips = S.clips.filter(c => c.sid !== sm.id); SMP.delete(sm.id); PREP.delete(sm.id);
         try { await idbOp('readwrite', st => st.delete(sm.id)); } catch (e) {}
         save(); renderSamples(); refreshClips();
@@ -3517,7 +3541,7 @@ function renderAutos() {
     box.append(h('div', { class: 'sitem auto' }, grip,
       h('button', { class: 'snm', onclick: () => editAuto(a) }, a.label, h('small', {}, a.len + ' compases · ' + a.pts.length + ' puntos')),
       h('button', { class: 'sdel', 'aria-label': 'Quitar', onclick: async () => {
-        if (!await dialog({ title: 'Quitar automatización', text: a.label + ' y sus clips en la playlist.', ok: 'Quitar' })) return;
+        if (OPT.confirm && !await dialog({ title: 'Quitar automatización', text: a.label + ' y sus clips en la playlist.', ok: 'Quitar' })) return;
         S.autos = S.autos.filter(x => x.id !== a.id); S.clips = S.clips.filter(c => c.aid !== a.id); save(); renderAutos(); refreshClips();
       } }, '✕')));
   }
@@ -3805,7 +3829,7 @@ async function renderOffline(o, totalBars, setP, isCanceled) {
 }
 async function runExport(o, base) {
   initAudio(); if (ctx.state === 'suspended') await ctx.resume();
-  stop(); exporting = true;
+  stop(); exporting = true; applyInsert(0);
   const prevMode = S.mode, FMT = ['wav', 'mp3', 'ogg', 'flac'][o.fmt];
   S.mode = o.range === 1 ? 'pat' : 'song';
   const totalBars = S.mode === 'pat' ? patBars(S.patterns[S.cur]) : Math.max(1, lastBar());
@@ -3818,7 +3842,7 @@ async function runExport(o, base) {
     h('div', { class: 'dact' }, h('button', { onclick: () => { canceled = true; } }, 'Cancelar'))));
   $('#overlay').append(bg);
   const setP = (frac, t, s2) => { bar.style.width = Math.round(clamp(frac, 0, 1) * 100) + '%'; txt.textContent = t; sub.textContent = s2 || ''; };
-  const cleanup = () => { try { sp.disconnect(); masterComp.disconnect(sp); } catch (e) {} sp.onaudioprocess = null; S.mode = prevMode; exporting = false; bg.remove(); stop(); };
+  const cleanup = () => { try { sp.disconnect(); masterComp.disconnect(sp); } catch (e) {} sp.onaudioprocess = null; S.mode = prevMode; exporting = false; applyInsert(0); bg.remove(); stop(); };
   try {
     let fast = null;
     if (!o.rt) {
