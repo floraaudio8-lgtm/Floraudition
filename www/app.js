@@ -4094,5 +4094,61 @@ setTimeout(async () => {                                            // primer in
   if (ok) FS().pickRoot();
 }, 900);
 $('#btnFile').addEventListener('click', () => { setDrawer(true); setPanel('files'); });      // las opciones de File ahora viven en el panel Archivos
+
+/* Teclado del ordenador como controlador MIDI (distribución de FL Studio).
+   Z S X D C V G B H N J M = octava baja; Q 2 W 3 E R 5 T 6 Y 7 U I 9 O 0 P = octava alta.
+   ↑ / ↓ cambian de octava; espacio = reproducir/pausa. Suena el último canal abierto. */
+(() => {
+  const map = {};
+  const fila = (codes, from) => codes.split(' ').forEach((c, i) => { if (c !== '-') map[c] = from + i; });
+  fila('KeyZ KeyS KeyX KeyD KeyC KeyV KeyG KeyB KeyH KeyN KeyJ KeyM Comma KeyL Period Semicolon Slash', 0);
+  fila('KeyQ Digit2 KeyW Digit3 KeyE KeyR Digit5 KeyT Digit6 KeyY Digit7 KeyU KeyI Digit9 KeyO Digit0 KeyP', 12);
+
+  let base = 48, activo = null;
+  const sonando = new Map();                      // e.code -> función para soltar
+
+  const plug = openPlugin, roll = openRoll;
+  openPlugin = (ch) => { activo = ch.id; return plug(ch); };
+  openRoll = (ch) => { activo = ch.id; return roll(ch); };
+  const canal = () => S.channels.find(c => c.id === activo) || S.channels[0];
+
+  function tocar(ch, note) {
+    initAudio();
+    const t = ctx.currentTime + 0.005;
+    if (ch.type === 'violin') {
+      const node = violinNode(ch); if (!node) return () => {};
+      node.port.postMessage({ t: 'on', time: t, note, vel: 0.8 });
+      return () => node.port.postMessage({ t: 'off', time: ctx.currentTime, note });
+    }
+    // salida propia para esta nota, así se puede cortar al soltar la tecla
+    const n = chNodes(ch), real = n.in, g = ctx.createGain(), fuentes = [], track = trackVoice;
+    g.connect(real);
+    n.in = g; trackVoice = (s) => { fuentes.push(s); return track(s); };
+    try { trigger(ch, note, t, 30, 0.8); } finally { n.in = real; trackVoice = track; }
+    return () => {
+      if (ch.type === 'sampler' && ch.params.play === 'full') return;
+      const now = ctx.currentTime;
+      g.gain.setTargetAtTime(0, now + 0.01, 0.04);
+      fuentes.forEach(s => { try { s.stop(now + 0.35); } catch (e) {} });
+      setTimeout(() => g.disconnect(), 500);
+    };
+  }
+  const soltar = (code) => { const off = sonando.get(code); if (off) { sonando.delete(code); off(); } };
+
+  window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const el = e.target || {};
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && el.type !== 'range')) return;
+    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) document.getElementById('btnPlay').click(); return; }
+    if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { e.preventDefault(); base = Math.max(0, Math.min(96, base + (e.code === 'ArrowUp' ? 12 : -12))); flash('Teclado: ' + noteName(base)); return; }
+    if (!(e.code in map)) return;
+    e.preventDefault(); e.stopPropagation();
+    const ch = canal();
+    if (e.repeat || sonando.has(e.code) || !ch) return;
+    sonando.set(e.code, tocar(ch, base + map[e.code]));
+  }, true);
+  window.addEventListener('keyup', (e) => soltar(e.code), true);
+  window.addEventListener('blur', () => [...sonando.keys()].forEach(soltar));
+})();
 })();
 
